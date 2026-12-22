@@ -25,4 +25,4 @@ Workspace membership, team roles/default policy, one-use invitations, projects, 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) to submit improvements, [docs/Extensions.md](docs/Extensions.md) for provider extension points, and [SECURITY.md](SECURITY.md) for private vulnerability reporting. See [LICENSE](LICENSE) for the MIT terms. The package is marked private to prevent accidentally publishing it to npm, not to restrict use of the source.
 
 ## Environments
-Local development, persistent isolated staging and production. GitHub Actions validates changes without deploying. Configure deployment-specific secrets and protected environments separately; never promote staging data to production. Review the environment plan in docs/Environments.md.
+Local development, persistent isolated staging and production. GitHub Actions validates changes and builds a staging-only open-source preview; production deployment is not enabled. Configure deployment-specific secrets and protected environments separately; never promote staging data to production. Review the environment plan in docs/Environments.md.
