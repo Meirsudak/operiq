@@ -2,6 +2,7 @@ import { v } from 'convex/values';
 import { query, mutation, internalMutation, internalAction } from './_generated/server';
 import { internal } from './_generated/api';
 import { requireMember } from './lib/authz';
+import { photonTransport } from './providers/photon';
 import type { MutationCtx } from './_generated/server';
 import type { Id } from './_generated/dataModel';
 async function digest(token: string) {
@@ -183,39 +184,21 @@ export const deliver = internalAction({
   handler: async (ctx, { id }) => {
     const job = await ctx.runMutation(internal.messaging.beginSend, { id });
     if (!job) return;
-    const key = process.env.PHOTON_API_KEY,
-      projectId = process.env.PHOTON_PROJECT_ID;
-    if (!key || !projectId || projectId !== job.l.projectId) {
-      await ctx.runMutation(internal.messaging.finishSend, { id, ok: false });
-      return;
-    }
-    try {
-      const r = await fetch('https://api.photon.codes/v1/projects/' + encodeURIComponent(projectId) + '/messages', {
-        method: 'POST',
-        headers: {
-          'Authorization': 'Bearer ' + key,
-          'Content-Type': 'application/json',
-          'Photon-Version': '2026-07-01',
-          'Idempotency-Key': 'operiq-' + id,
-        },
-        body: JSON.stringify({
-          spaceId: job.l.spaceId,
-          senderId: job.l.agentId,
-          content: { type: 'text', format: 'plain', text: job.o.body },
-        }),
-      });
-      if (!r.ok) {
-        await ctx.runMutation(internal.messaging.finishSend, { id, ok: false });
-        return;
-      }
-      const payload = (await r.json()) as { id?: unknown };
-      await ctx.runMutation(internal.messaging.finishSend, {
-        id,
-        ok: true,
-        providerId: typeof payload.id === 'string' ? payload.id : undefined,
-      });
-    } catch {
-      await ctx.runMutation(internal.messaging.finishSend, { id, ok: false });
-    }
+    const transport = photonTransport({
+      apiKey: process.env.PHOTON_API_KEY || '',
+      projectId: process.env.PHOTON_PROJECT_ID || '',
+    });
+    const result = await transport.sendText({
+      projectId: job.l.projectId,
+      spaceId: job.l.spaceId,
+      senderId: job.l.agentId,
+      body: job.o.body,
+      idempotencyKey: 'operiq-' + id,
+    });
+    await ctx.runMutation(internal.messaging.finishSend, {
+      id,
+      ok: result.ok,
+      providerId: result.ok ? result.providerId : undefined,
+    });
   },
 });

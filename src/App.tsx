@@ -77,7 +77,7 @@ function Workspace({ onSignOut }: { onSignOut: () => void }) {
   const [ready, setReady] = useState(false),
     [error, setError] = useState(''),
     [name, setName] = useState(''),
-    [token, setToken] = useState(new URLSearchParams(location.search).get('invite') || '');
+    [token, setToken] = useState(sessionStorage.getItem('operiq.pendingInvite') || '');
   const orgs = useQuery(api.workspaces.list, ready ? {} : 'skip');
   const [orgId, setOrgId] = useState<Id<'organizations'>>();
   useEffect(() => {
@@ -106,6 +106,41 @@ function Workspace({ onSignOut }: { onSignOut: () => void }) {
       <div className="entry">
         <Brand />
         <p>{error || 'Loading workspace…'}</p>
+      </div>
+    );
+  if (selected && current && token)
+    return (
+      <div className="entry">
+        <Brand />
+        <div className="entrycard">
+          <h1>Join another workspace</h1>
+          {error && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
+          <button
+            className="primary"
+            onClick={() =>
+              void run(async () => {
+                setOrgId(await join({ token }));
+                setToken('');
+                sessionStorage.removeItem('operiq.pendingInvite');
+              })
+            }
+          >
+            Accept invitation
+          </button>
+          <button
+            className="link"
+            onClick={() => {
+              setToken('');
+              sessionStorage.removeItem('operiq.pendingInvite');
+            }}
+          >
+            Cancel
+          </button>
+        </div>
       </div>
     );
   if (!selected || !current)
@@ -141,6 +176,7 @@ function Workspace({ onSignOut }: { onSignOut: () => void }) {
               void run(async () => {
                 setOrgId(await join({ token }));
                 setToken('');
+                sessionStorage.removeItem('operiq.pendingInvite');
                 history.replaceState(null, '', location.pathname);
               });
             }}

@@ -2,7 +2,12 @@
 
 AI-powered operations workspace for small teams. This is an early Build Break implementation, not a deployed or complete product.
 
+## Open source and independent installations
+
+Operiq is MIT-licensed. Anyone may use, modify, distribute, and contribute to the source. Each installation should use its own backend, identity configuration, and optional integrations; no account on the maintainer's hosted instance is required. Convex and WorkOS are currently required for the authenticated dashboard; Photon is optional. AI models, transcription, other messaging adapters and integrations are not yet available. The application code can be independently deployed today; a fully offline, dependency-free distribution is not available.
+
 ## Local development
+- Fork or clone the public repository: `git clone https://github.com/Meirsudak/operiq.git`, then `cd operiq`.
 - Node.js 24 and npm.
 - `npm ci`
 - `npm run build` and `npm run test:once` work without a live backend.
@@ -15,5 +20,9 @@ See docs/Operiq-PRD.md, docs/Operiq-Architecture.md, docs/Operiq-Sunday-Build-Pl
 ## Implemented foundation
 Workspace membership, team roles/default policy, one-use invitations, projects, tasks with direct/confirm/open assignments, approval records, task completion, team-scoped text knowledge, audit events and a responsive React dashboard. Convex functions have local automated authorization and workflow tests. Photon signed webhook, one-time account linking and private text inbox are wired with local tests; no live provider or sign-in verification, LLM, or audio transcription yet.
 
+## Community
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) to submit improvements, [docs/Extensions.md](docs/Extensions.md) for provider extension points, and [SECURITY.md](SECURITY.md) for private vulnerability reporting. See [LICENSE](LICENSE) for the MIT terms. The package is marked private to prevent accidentally publishing it to npm, not to restrict use of the source.
+
 ## Environments
-Local development, persistent isolated staging and production. GitHub Actions validates changes without deploying. Configure deployment-specific secrets and protected environments separately; never promote staging data to production. Review the environment plan in docs/Environments.md.
+Local development, persistent isolated staging and production. GitHub Actions validates changes and builds a staging-only open-source preview; production deployment is not enabled. Configure deployment-specific secrets and protected environments separately; never promote staging data to production. Review the environment plan in docs/Environments.md.

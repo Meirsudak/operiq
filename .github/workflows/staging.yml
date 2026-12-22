@@ -1,0 +1,70 @@
+name: Staging preview
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: operiq-staging
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run test:once
+  deploy-backend-and-build:
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Check frontend settings
+        env:
+          VITE_WORKOS_CLIENT_ID: ${{ vars.VITE_WORKOS_CLIENT_ID }}
+          VITE_WORKOS_REDIRECT_URI: ${{ vars.VITE_WORKOS_REDIRECT_URI }}
+        run: |
+          test -n "$VITE_WORKOS_CLIENT_ID"
+          test -n "$VITE_WORKOS_REDIRECT_URI"
+      - name: Build frontend and deploy isolated Convex staging backend
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          VITE_WORKOS_CLIENT_ID: ${{ vars.VITE_WORKOS_CLIENT_ID }}
+          VITE_WORKOS_REDIRECT_URI: ${{ vars.VITE_WORKOS_REDIRECT_URI }}
+          VITE_APP_ENV: Staging
+          VITE_BASE_PATH: /${{ github.event.repository.name }}/
+          EXPECTED_CONVEX_URL: ${{ vars.EXPECTED_CONVEX_URL }}
+        run: |
+          test -n "$CONVEX_DEPLOY_KEY"
+          test -n "$EXPECTED_CONVEX_URL"
+          npx convex deploy --cmd-url-env-var-name VITE_CONVEX_URL --cmd 'test "$VITE_CONVEX_URL" = "$EXPECTED_CONVEX_URL" && npm run build'
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+  publish-preview:
+    needs: deploy-backend-and-build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish staging preview
+        id: deployment
+        uses: actions/deploy-pages@v4
