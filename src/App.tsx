@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Authenticated, Unauthenticated, AuthLoading, useMutation, useQuery } from 'convex/react';
+import { Authenticated, Unauthenticated, AuthLoading, useAction, useMutation, useQuery } from 'convex/react';
 import { useAuth } from '@workos-inc/authkit-react';
 import { api } from '../convex/_generated/api';
 import type { Id, Doc } from '../convex/_generated/dataModel';
@@ -339,6 +339,9 @@ function TeamView({
     policy = useMutation(api.workspaces.setPolicy),
     requestLink = useMutation(api.messaging.requestLink),
     unlink = useMutation(api.messaging.unlink);
+  const draftTask = useAction(api.assistant.draftTask);
+  const [draftRequest, setDraftRequest] = useState('');
+  const [drafting, setDrafting] = useState(false);
   const [title, setTitle] = useState(''),
     [details, setDetails] = useState(''),
     [mode, setMode] = useState<'mandatory' | 'confirm' | 'open'>('mandatory'),
@@ -447,6 +450,37 @@ function TeamView({
               }}
             >
               <h2>Create task</h2>
+              <label>
+                Draft with AI (optional)
+                <textarea
+                  maxLength={2000}
+                  value={draftRequest}
+                  onChange={(e) => setDraftRequest(e.target.value)}
+                  placeholder="Describe what needs doing"
+                />
+              </label>
+              <p className="muted">
+                Your request and team instructions are sent to the configured model. Review and edit its draft before
+                creating a task.
+              </p>
+              <button
+                type="button"
+                disabled={drafting || !draftRequest.trim()}
+                onClick={() => {
+                  setDrafting(true);
+                  void run(async () => {
+                    try {
+                      const draft = await draftTask({ ...args, request: draftRequest });
+                      setTitle(draft.title);
+                      setDetails(draft.details);
+                    } finally {
+                      setDrafting(false);
+                    }
+                  }, 'Draft ready. Review and choose the assignment before creating.');
+                }}
+              >
+                {drafting ? 'Drafting…' : 'Generate draft'}
+              </button>
               <label>
                 Title
                 <input required value={title} onChange={(e) => setTitle(e.target.value)} />

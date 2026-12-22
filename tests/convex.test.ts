@@ -1,7 +1,7 @@
 import { convexTest } from 'convex-test';
 import { describe, it, expect } from 'vitest';
 import schema from '../convex/schema';
-import { api } from '../convex/_generated/api';
+import { api, internal } from '../convex/_generated/api';
 const modules = import.meta.glob('../convex/**/*.ts');
 async function fixture() {
   const t = convexTest(schema, modules);
@@ -67,6 +67,16 @@ describe('Operiq tenant boundaries and tasks', () => {
       'Approval unavailable',
     );
   });
+  it('authorizes AI drafting and caps requests before external calls', async () => {
+    const f = await fixture();
+    const scope = { orgId: f.orgId, teamId: f.teamId };
+    await expect(f.other.mutation(internal.assistant.reserveDraft, scope)).rejects.toThrow('Access denied');
+    const result = await f.owner.mutation(internal.assistant.reserveDraft, scope);
+    expect(result).toEqual({ instructions: '' });
+    for (let i = 0; i < 4; i++) await f.owner.mutation(internal.assistant.reserveDraft, scope);
+    await expect(f.owner.mutation(internal.assistant.reserveDraft, scope)).rejects.toThrow('AI usage limit reached');
+    expect(await f.owner.query(api.tasks.list, scope)).toEqual([]);
+  });
   it('does not return manager-only knowledge to employees', async () => {
     const f = await fixture();
     await f.owner.mutation(api.knowledge.create, {
@@ -88,7 +98,6 @@ describe('Operiq tenant boundaries and tasks', () => {
   });
 });
 
-import { internal } from '../convex/_generated/api';
 it('links only via a one-use invitation and deduplicates inbound messages', async () => {
   const f = await fixture();
   const token = 'ef'.repeat(32);

@@ -1,6 +1,6 @@
 # Operiq environment and Git workflow
 
-Use three isolated environments, a single GitHub repository, and explicit promotion. The Convex development, staging and production deployments have been provisioned; GitHub staging and production environments have branch restrictions and production requires owner approval. WorkOS clients are isolated across all three environments; development and staging callback settings are configured, but live sign-in and app deployment are not yet verified. Independent installations should create equivalent environments under their own accounts.
+Use three isolated environments, a single GitHub repository, and explicit promotion. The Convex development, staging and production deployments have been provisioned; GitHub staging and production environments have branch restrictions and production requires owner approval. WorkOS clients are isolated across all three environments; development and staging callback settings are configured. Staging is deployed, and the landing page and WorkOS-hosted sign-in redirect are verified; a completed sign-in and two-user smoke test remain pending. Independent installations should create equivalent environments under their own accounts.
 
 | Environment | Git | Convex | Data/credentials |
 |---|---|---|---|
@@ -25,3 +25,14 @@ The open-source development preview uses GitHub Pages, not a commercial hosting 
 In the repository's staging environment configure `CONVEX_DEPLOY_KEY` as a secret and `EXPECTED_CONVEX_URL`, `VITE_WORKOS_CLIENT_ID`, and `VITE_WORKOS_REDIRECT_URI` as public variables. Configure Pages to use GitHub Actions and restrict the `github-pages` environment to staging. The redirect is the exact preview root, including its trailing slash; WorkOS web origins use only the scheme and hostname. Configure the matching WorkOS client ID in the Convex deployment, not in a production-wide shared setting. GitHub Actions runs tests before deploying, checks the target URL, then publishes the built client without including the deploy key. Forks must configure their own environment variables and secrets before enabling this workflow.
 
 For a manually managed WorkOS development environment, set the matching public `WORKOS_CLIENT_ID` on the Convex deployment and set the public frontend variables in `.env.local`. If the Convex automatic AuthKit provisioning prompt conflicts with an existing account, remove the optional `authKit` block from your local `convex.json` and use the existing WorkOS application; never share an API key in Git. The local callback is `http://localhost:5173/callback`.
+
+## WorkOS management MCP for contributors
+
+The official remote MCP server is `https://mcp.workos.com/mcp`. In a writable Codex installation, use:
+
+```sh
+codex mcp add workos --url https://mcp.workos.com/mcp
+codex mcp login workos
+```
+
+Authenticate to your own WorkOS account and choose the correct environment. See https://workos.com/docs/mcp. The maintainer's current ChatGPT WorkOS connector is authenticated; the managed local Codex config directory is read-only, so the command-line registration has not been persisted here. No OAuth tokens are stored in this repository.
