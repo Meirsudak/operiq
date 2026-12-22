@@ -1,6 +1,6 @@
 # Operiq environment and Git workflow
 
-Use three isolated environments, a single GitHub repository, and explicit promotion. Provisioning is pending owner authorization and credentials.
+Use three isolated environments, a single GitHub repository, and explicit promotion. The Convex development, staging and production deployments have been provisioned; GitHub staging and production environments have branch restrictions and production requires owner approval. App deployment and provider credentials are not yet verified. Independent installations should create equivalent environments under their own accounts.
 
 | Environment | Git | Convex | Data/credentials |
 |---|---|---|---|
