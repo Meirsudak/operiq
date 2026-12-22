@@ -13,7 +13,7 @@ AI-powered operations workspace for small teams. This is an early Build Break im
 See docs/Operiq-PRD.md, docs/Operiq-Architecture.md, docs/Operiq-Sunday-Build-Plan.md and docs/Environments.md.
 
 ## Implemented foundation
-Workspace membership, team roles/default policy, one-use invitations, projects, tasks with direct/confirm/open assignments, approval records, task completion, team-scoped text knowledge, audit events and a responsive React dashboard. Convex functions have local automated authorization and workflow tests. No external messaging, LLM, audio transcription, or live sign-in/deployment verification yet.
+Workspace membership, team roles/default policy, one-use invitations, projects, tasks with direct/confirm/open assignments, approval records, task completion, team-scoped text knowledge, audit events and a responsive React dashboard. Convex functions have local automated authorization and workflow tests. Photon signed webhook, one-time account linking and private text inbox are wired with local tests; no live provider or sign-in verification, LLM, or audio transcription yet.
 
 ## Environments
 Local development, persistent isolated staging and production. GitHub Actions validates changes without deploying. Configure deployment-specific secrets and protected environments separately; never promote staging data to production. Review the environment plan in docs/Environments.md.
