@@ -1,0 +1,19 @@
+# Operiq
+
+AI-powered operations workspace for small teams. This is an early Build Break implementation, not a deployed or complete product.
+
+## Local development
+- Node.js 24 and npm.
+- `npm ci`
+- `npm run build` and `npm run test:once` work without a live backend.
+- `npm run dev:backend` to configure your own Convex development deployment and WorkOS AuthKit environment (follow CLI instructions).
+- Configure the public front-end values from `.env.local.example` and run `npm run dev:web`. Never put secrets into VITE_ variables.
+- The app shows a setup screen when Convex and authentication are not configured.
+
+See docs/Operiq-PRD.md, docs/Operiq-Architecture.md, docs/Operiq-Sunday-Build-Plan.md and docs/Environments.md.
+
+## Implemented foundation
+Workspace membership, team roles/default policy, one-use invitations, projects, tasks with direct/confirm/open assignments, approval records, task completion, team-scoped text knowledge, audit events and a responsive React dashboard. Convex functions have local automated authorization and workflow tests. No external messaging, LLM, audio transcription, or live sign-in/deployment verification yet.
+
+## Environments
+Local development, persistent isolated staging and production. GitHub Actions validates changes without deploying. Configure deployment-specific secrets and protected environments separately; never promote staging data to production. Review the environment plan in docs/Environments.md.
