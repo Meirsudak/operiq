@@ -12,6 +12,7 @@ import type * as workspaces from "../workspaces.js";
 import type * as tasks from "../tasks.js";
 import type * as projects from "../projects.js";
 import type * as knowledge from "../knowledge.js";
+import type * as assistant from "../assistant.js";
 import type * as messaging from "../messaging.js";
 
 import type {
@@ -26,6 +27,7 @@ declare const fullApi: ApiFromModules<{
   projects: typeof projects;
   knowledge: typeof knowledge;
   messaging: typeof messaging;
+  assistant: typeof assistant;
 }>;
 
 /**

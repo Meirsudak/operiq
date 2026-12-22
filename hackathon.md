@@ -3,22 +3,22 @@
 - **Project:** Operiq
 - **Event:** Build Break
 - **What it does:** Team task management and scoped operational knowledge in a shared, realtime workspace, designed for a messaging-based AI operations assistant.
-- **Live app:** not deployed
+- **Live app:** https://meirsudak.github.io/operiq/
 - **Repo:** https://github.com/Meirsudak/operiq
-- **Frontend:** not deployed
-- **Convex deployment:** not deployed
+- **Frontend:** Other
+- **Convex deployment:** https://animated-grasshopper-883.convex.cloud
 - **Components:** none
 - **Partner stack:** convex, workos, photon
 - **Convex features:** schema, indexes, queries, mutations, realtime queries, actions, HTTP actions, scheduled functions
-- **Auth:** WorkOS (wired in; live configuration pending)
+- **Auth:** WorkOS
 - **AI models:** none
 - **Started:** 2026-12-22T08:05:42Z
-- **Last updated:** 2026-12-22T11:01:47Z
+- **Last updated:** 2026-12-22T22:13:27Z
 
 ## Partner evidence
 
 - **Convex:** workspace, teams, invitations, task assignment and approval state, scoped knowledge, audit events, realtime UI (`convex/schema.ts`, `convex/workspaces.ts`, `convex/tasks.ts`, `convex/knowledge.ts`, `src/App.tsx`)
-- **WorkOS:** AuthKit provider and JWT auth configuration, not yet tested against a configured live instance (`src/main.tsx`, `src/ConvexProviderWithAuthKit.tsx`, `convex/auth.config.ts`)
+- **WorkOS:** AuthKit provider and JWT auth configuration; staging hosted sign-in redirect verified, completed sign-in pending (`src/main.tsx`, `src/ConvexProviderWithAuthKit.tsx`, `convex/auth.config.ts`)
 
 - **Photon:** signed ingress, one-time channel linking, private text inbox and queued acknowledgement; live credentials and delivery verification pending (`convex/http.ts`, `convex/messaging.ts`, `convex/providers/photon.ts`, `src/App.tsx`)
 
@@ -35,3 +35,11 @@ In the same published source snapshot, added Photon signed webhook verification,
 ### 2026-12-22 - e084a5d
 
 Isolated outbound Photon text delivery behind a typed transport adapter and added tests for mismatched projects, idempotent request construction and provider failures. The build and all ten local tests pass. Added MIT contribution and independent installation documentation; only Photon is implemented, and live provider delivery and app deployment remain unverified.
+
+### 2026-12-22 - 3655711
+
+Configured independent development, staging and production identity environments, fixed sign-in invitation persistence and access token refresh, and added a guarded GitHub Actions staging preview workflow. Lint, build and ten tests passed on the feature branch and staging. The staging backend and frontend deployment succeeded; the public preview loads and redirects to WorkOS. Full sign-in and two-user testing remain pending. Production has not been deployed.
+
+### 2026-12-22 - f62987d
+
+Added an optional AI task-draft action with OpenAI and Gemini adapters, transactional request caps, team authorization and explicit human review before the existing task creation mutation. Model output cannot invoke tools or write tasks directly. Local lint, build and all fifteen tests pass, including invalid output, tenant rejection and rate limiting. No model credentials or identifier configured, no live inference verified; this feature is on a separate feature branch.

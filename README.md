@@ -1,10 +1,10 @@
 # Operiq
 
-AI-powered operations workspace for small teams. This is an early Build Break implementation, not a deployed or complete product.
+AI-powered operations workspace for small teams. This is an early Build Break implementation with a live staging preview, not a complete production product.
 
 ## Open source and independent installations
 
-Operiq is MIT-licensed. Anyone may use, modify, distribute, and contribute to the source. Each installation should use its own backend, identity configuration, and optional integrations; no account on the maintainer's hosted instance is required. Convex and WorkOS are currently required for the authenticated dashboard; Photon is optional. AI models, transcription, other messaging adapters and integrations are not yet available. The application code can be independently deployed today; a fully offline, dependency-free distribution is not available.
+Operiq is MIT-licensed. Anyone may use, modify, distribute, and contribute to the source. Each installation should use its own backend, identity configuration, and optional integrations; no account on the maintainer's hosted instance is required. Convex and WorkOS are currently required for the authenticated dashboard; Photon is optional. OpenAI and Gemini task-draft adapters are available but require an explicitly configured model and deployment-specific key. Transcription, other messaging adapters and integrations are not yet available. The application code can be independently deployed today; a fully offline, dependency-free distribution is not available.
 
 ## Local development
 - Fork or clone the public repository: `git clone https://github.com/Meirsudak/operiq.git`, then `cd operiq`.
@@ -18,7 +18,7 @@ Operiq is MIT-licensed. Anyone may use, modify, distribute, and contribute to th
 See docs/Operiq-PRD.md, docs/Operiq-Architecture.md, docs/Operiq-Sunday-Build-Plan.md and docs/Environments.md.
 
 ## Implemented foundation
-Workspace membership, team roles/default policy, one-use invitations, projects, tasks with direct/confirm/open assignments, approval records, task completion, team-scoped text knowledge, audit events and a responsive React dashboard. Convex functions have local automated authorization and workflow tests. Photon signed webhook, one-time account linking and private text inbox are wired with local tests; no live provider or sign-in verification, LLM, or audio transcription yet.
+Workspace membership, team roles/default policy, one-use invitations, projects, tasks with direct/confirm/open assignments, approval records, task completion, team-scoped text knowledge, audit events and a responsive React dashboard. Convex functions have local automated authorization and workflow tests. Photon signed webhook, one-time account linking and private text inbox are wired with local tests; live WorkOS sign-in redirect verified; full sign-in and Photon delivery still need a smoke test. AI task-draft adapters require configuration; live model calls and audio transcription are not verified.
 
 ## Community
 

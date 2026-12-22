@@ -12,6 +12,7 @@ export const status = v.union(
   v.literal('cancelled'),
 );
 export default defineSchema({
+  aiRateLimits: defineTable({ key: v.string(), bucket: v.number(), count: v.number() }).index('by_key', ['key']),
   users: defineTable({ subject: v.string(), name: v.string() }).index('by_subject', ['subject']),
   organizations: defineTable({ name: v.string(), timezone: v.string() }),
   memberships: defineTable({ orgId: v.id('organizations'), userId: v.id('users'), role, active: v.boolean() })
