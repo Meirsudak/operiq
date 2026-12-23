@@ -69,8 +69,8 @@ export const history = query({
       .reverse();
   },
 });
-async function queue(ctx: MutationCtx, linkId: Id<'channelLinks'>, body: string) {
-  const id = await ctx.db.insert('outbound', { linkId, body, state: 'queued', createdAt: Date.now() });
+async function queue(ctx: MutationCtx, linkId: Id<'channelLinks'>, body: string, parentMessageId: string) {
+  const id = await ctx.db.insert('outbound', { linkId, body, parentMessageId, state: 'queued', createdAt: Date.now() });
   await ctx.scheduler.runAfter(0, internal.messaging.deliver, { id });
 }
 export const receive = internalMutation({
@@ -134,6 +134,7 @@ export const receive = internalMutation({
         ctx,
         id,
         'Operiq connected. You can unlink in your dashboard or reply STOP. AI task processing is not enabled yet.',
+        a.messageId,
       );
       return 'linked';
     }
@@ -184,6 +185,10 @@ export const deliver = internalAction({
   handler: async (ctx, { id }) => {
     const job = await ctx.runMutation(internal.messaging.beginSend, { id });
     if (!job) return;
+    if (process.env.PHOTON_AUTO_REPLY_ENABLED !== 'true' || !job.o.parentMessageId || job.l.platform !== 'imessage') {
+      await ctx.runMutation(internal.messaging.finishSend, { id, ok: false });
+      return;
+    }
     const transport = photonTransport({
       apiKey: process.env.PHOTON_API_KEY || '',
       projectId: process.env.PHOTON_PROJECT_ID || '',
@@ -193,7 +198,8 @@ export const deliver = internalAction({
       spaceId: job.l.spaceId,
       senderId: job.l.agentId,
       body: job.o.body,
-      idempotencyKey: 'operiq-' + id,
+      parentMessageId: job.o.parentMessageId,
+      idempotencyKey: 'reply:' + job.o.parentMessageId,
     });
     await ctx.runMutation(internal.messaging.finishSend, {
       id,
