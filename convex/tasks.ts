@@ -298,12 +298,13 @@ export const remind = internalMutation({
     await notify(ctx, m._id, 'Overdue · ' + t.title + ' · Reply DONE #' + t.code, t, 'reminder');
   },
 });
-export async function route(ctx: MutationCtx, m: Doc<'memberships'>, body: string) {
+export async function route(ctx: MutationCtx, m: Doc<'memberships'>, body: string, quotedCode?: string | null) {
   const command = /^(ACCEPT|DECLINE|START|BLOCK|DONE)(?:\s+#?([A-Z0-9]{8}))?$/i.exec(body.trim());
   if (!command) return;
-  if (!command[2]) return 'Include the task code, for example DONE #AB123456.';
   const op = command[1].toUpperCase(),
-    code = command[2].toUpperCase();
+    code = command[2]?.toUpperCase() ?? quotedCode;
+  if (!code || (quotedCode !== undefined && quotedCode !== code))
+    return 'Send a new message with the task code, for example DONE #AB123456.';
   const task = await ctx.db
     .query('tasks')
     .withIndex('by_code', (q) => q.eq('orgId', m.orgId).eq('code', code))

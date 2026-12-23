@@ -60,6 +60,7 @@ export const draftTask = action({
 });
 
 import { query } from './_generated/server';
+import { allowed } from './lib/notifications';
 import { requireMember } from './lib/authz';
 import { downloadVoice, transcribe, validateAudio } from './providers/voice';
 
@@ -78,6 +79,10 @@ export const services = query({
         e.PHOTON_TEST_SENDER &&
         e.PHOTON_AGENT_HANDLE
       ),
+      second:
+        !!e.PHOTON_SECOND_SENDER?.trim() &&
+        e.PHOTON_SECOND_SENDER.trim().toLowerCase() !== e.PHOTON_TEST_SENDER?.trim().toLowerCase(),
+      acknowledgement: e.PHOTON_AUTO_REPLY_ENABLED === 'true',
       tasks: e.PHOTON_TASKS_ENABLED === 'true',
     };
   },
@@ -96,6 +101,8 @@ export const reserveVoice = internalMutation({
         note.orgId !== orgId ||
         note.memberId !== member._id ||
         !link?.active ||
+        !allowed(link.sender, link.recipient) ||
+        link.orgId !== orgId ||
         link.memberId !== member._id ||
         link.generation !== note.generation ||
         link.projectId !== process.env.PHOTON_PROJECT_ID

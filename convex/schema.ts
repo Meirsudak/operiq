@@ -167,7 +167,9 @@ export default defineSchema({
     createdAt: v.number(),
     providerId: v.optional(v.string()),
     parentMessageId: v.optional(v.string()),
-  }).index('by_link', ['linkId']),
+  })
+    .index('by_link', ['linkId'])
+    .index('by_provider', ['linkId', 'providerId']),
   messages: defineTable({
     orgId: v.id('organizations'),
     memberId: v.id('memberships'),

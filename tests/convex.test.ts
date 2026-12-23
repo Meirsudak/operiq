@@ -377,11 +377,12 @@ it('routes signed Photon replies exactly once, isolates voice notes and honors S
   vi.stubEnv('PHOTON_AGENT_HANDLE', 'test-agent');
   const fetchMock = vi.fn().mockImplementation(async () => Response.json({ id: 'mock' }));
   vi.stubGlobal('fetch', fetchMock);
-  const post = async (id: string, text: string) => {
+  const post = async (id: string, text: string, parentMessageId?: string) => {
     const now = new Date(),
       delivery = 'event-' + id;
     const object = {
       id,
+      parentMessageId,
       projectId: 'demo',
       status: 'received',
       platform: 'imessage',
@@ -420,8 +421,11 @@ it('routes signed Photon replies exactly once, isolates voice notes and honors S
   await f.owner.finishInProgressScheduledFunctions();
   expect(fetchMock).toHaveBeenCalledTimes(1);
   const [task] = await f.employee.query(api.tasks.list, { orgId, teamId });
-  await post('accepted', 'ACCEPT #' + task.code);
-  await post('accepted', 'ACCEPT #' + task.code);
+  await post('unknown', 'ACCEPT', 'unrelated');
+  await post('conflict', 'ACCEPT #' + (task.code === 'AAAAAAAA' ? 'BBBBBBBB' : 'AAAAAAAA'), 'mock');
+  expect((await f.owner.query(api.tasks.list, { orgId, teamId }))[0].status).toBe('offered');
+  await post('accepted', 'ACCEPT', 'mock');
+  await post('accepted', 'ACCEPT', 'mock');
   await post('done', 'DONE #' + task.code);
   expect((await f.owner.query(api.tasks.list, { orgId, teamId }))[0].status).toBe('completed');
   expect(

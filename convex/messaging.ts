@@ -99,6 +99,7 @@ async function queue(
 }
 export const receive = internalMutation({
   args: {
+    parentMessageId: v.optional(v.string()),
     attachment: v.optional(v.string()),
     sender: v.optional(v.string()),
     recipient: v.optional(v.string()),
@@ -189,7 +190,20 @@ export const receive = internalMutation({
       source: 'photon',
     });
     if (!a.attachment && process.env.PHOTON_TASKS_ENABLED === 'true') {
-      const response = await route(ctx, m, a.text);
+      // A quoted task is valid only for this exact opt-in and recipient.
+      let quotedCode: string | null | undefined;
+      if (a.parentMessageId) {
+        const parent = await ctx.db
+          .query('outbound')
+          .withIndex('by_provider', (q) => q.eq('linkId', old._id).eq('providerId', a.parentMessageId))
+          .unique();
+        const task =
+          parent?.state === 'sent' && parent.generation === old.generation && parent.memberId === m._id && parent.taskId
+            ? await ctx.db.get('tasks', parent.taskId)
+            : null;
+        quotedCode = task?.orgId === m.orgId ? (task.code ?? null) : null;
+      }
+      const response = await route(ctx, m, a.text, quotedCode);
       if (response) await notify(ctx, m._id, response, undefined, 'reply', { link: old, parent: a.messageId });
     }
     return 'received';
