@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** none
 - **Started:** 2026-12-22T08:05:42Z
-- **Last updated:** 2026-12-23T02:59:52Z
+- **Last updated:** 2026-12-23T03:05:33Z
 
 ## Partner evidence
 
@@ -47,3 +47,7 @@ Added an optional AI task-draft action with OpenAI and Gemini adapters, transact
 ### 2026-12-23 - 7bcd5ab
 
 Corrected invitation URLs to respect the frontend deployment base path (including GitHub Pages). Local lint, all fifteen tests and a build using the staging base path pass. End-to-end invite redemption remains to be verified.
+
+### 2026-12-23 - 92d7574
+
+Hardened the Photon 2.0 signed webhook for the staging iMessage test with explicit sender and recipient allowlists, human-only direct text handling, an opt-in reply switch, and a message-specific idempotency key. Local lint, build and sixteen automated tests pass. No live credentials or delivery verified yet.
