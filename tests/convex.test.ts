@@ -226,7 +226,7 @@ it('drops signed Photon messages from unapproved senders and agents before inges
   }
 });
 
-import { quiet } from '../convex/lib/notifications';
+import { allowed, quiet } from '../convex/lib/notifications';
 import { validateAudio, transcribe } from '../convex/providers/voice';
 import { afterEach } from 'vitest';
 afterEach(() => {
@@ -447,4 +447,62 @@ it('holds manager AI drafts for an exact approval under the team default', async
   expect(await f.employee.query(api.messaging.history, { orgId })).toHaveLength(0);
   await f.owner.mutation(api.tasks.resolve, { approvalId: a._id, approve: true });
   expect(await f.employee.query(api.messaging.history, { orgId })).toHaveLength(1);
+});
+
+it('independently allowlists the two opted-in Photon sender and agent pairs', () => {
+  vi.stubEnv('PHOTON_TEST_SENDER', 'human-one');
+  vi.stubEnv('PHOTON_SECOND_SENDER', 'human-two');
+  vi.stubEnv('PHOTON_AGENT_HANDLE', 'agent-one');
+  vi.stubEnv('PHOTON_SECOND_AGENT_HANDLE', 'agent-two');
+  expect(allowed('human-one', 'agent-one')).toBe(true);
+  expect(allowed('human-two', 'agent-two')).toBe(true);
+  expect(allowed('human-one', 'agent-two')).toBe(false);
+  expect(allowed('human-two', 'agent-one')).toBe(false);
+  expect(allowed('third-person', 'agent-one')).toBe(false);
+  vi.stubEnv('PHOTON_SECOND_AGENT_HANDLE', '');
+  expect(allowed('human-two', 'agent-one')).toBe(true);
+});
+
+it('closes an open offer when every recipient declines', async () => {
+  const f = await fixture();
+  const scope = { orgId: f.orgId, teamId: f.teamId };
+  const taskId = await f.owner.mutation(api.tasks.create, { ...f.args, mode: 'open' });
+  await f.employee.mutation(api.tasks.respond, { taskId, accept: false });
+  await f.second.mutation(api.tasks.respond, { taskId, accept: false });
+  expect((await f.owner.query(api.tasks.list, scope))[0].status).toBe('offered');
+  await f.owner.mutation(api.tasks.respond, { taskId, accept: false });
+  expect((await f.owner.query(api.tasks.list, scope))[0].status).toBe('blocked');
+  await expect(f.employee.mutation(api.tasks.respond, { taskId, accept: true })).rejects.toThrow('Offer unavailable');
+});
+
+it('includes actionable details in the assigned employee inbox and informs only the creator of completion', async () => {
+  const f = await fixture();
+  const scope = { orgId: f.orgId, teamId: f.teamId };
+  const taskId = await f.owner.mutation(api.tasks.create, {
+    ...f.args,
+    mode: 'confirm',
+    assigneeId: f.emp,
+    details: 'Pack the labeled boxes.',
+    priority: 'high',
+    dueAt: Date.now() + 60_000,
+  });
+  const [task] = await f.employee.query(api.tasks.list, scope);
+  const [notification] = await f.employee.query(api.messaging.history, { orgId: f.orgId });
+  expect(notification.body).toContain('Pack the labeled boxes.');
+  expect(notification.body).toContain('Priority: high');
+  expect(notification.body).toContain('UTC');
+  expect(notification.body).toContain('ACCEPT or DECLINE followed by #' + task.code);
+  expect(await f.second.query(api.messaging.history, { orgId: f.orgId })).toEqual([]);
+  await f.employee.mutation(api.tasks.respond, { taskId, accept: true });
+  await f.employee.mutation(api.tasks.progress, { taskId, status: 'completed' });
+  const creator = await f.owner.query(api.messaging.history, { orgId: f.orgId });
+  expect(creator.map((message) => message.body)).toEqual(['Accepted · Pack supplies', 'Completed · Pack supplies']);
+  expect(await f.second.query(api.messaging.history, { orgId: f.orgId })).toEqual([]);
+});
+
+it('rejects invalid workspace timezones before reminders can fail', async () => {
+  const f = await fixture();
+  await expect(f.owner.mutation(api.workspaces.create, { name: 'Invalid', timezone: 'Not/AZone' })).rejects.toThrow(
+    'Invalid time zone',
+  );
 });
