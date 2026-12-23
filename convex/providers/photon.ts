@@ -18,6 +18,7 @@ export function photonTransport(config: { apiKey: string; projectId: string }): 
             body: JSON.stringify({
               spaceId: message.spaceId,
               senderId: message.senderId,
+              parentMessageId: message.parentMessageId,
               content: { type: 'text', format: 'plain', text: message.body },
             }),
           },
