@@ -11,9 +11,9 @@
 - **Partner stack:** convex, workos, photon, composio, assemblyai, sentry
 - **Convex features:** schema, indexes, queries, mutations, realtime queries, actions, HTTP actions, scheduled functions
 - **Auth:** WorkOS
-- **AI models:** none
+- **AI models:** gemini-helium
 - **Started:** 2026-12-22T08:05:42Z
-- **Last updated:** 2026-12-23T11:15:36Z
+- **Last updated:** 2026-12-23T11:58:50Z
 
 ## Partner evidence
 
@@ -23,7 +23,7 @@
 - **Photon:** signed ingress, one-time channel linking, private inbox, task replies and scheduled outbound messages; signed ping verified, device delivery pending (`convex/http.ts`, `convex/messaging.ts`, `convex/providers/photon.ts`, `src/App.tsx`)
 - **Composio:** optional per-member Google Calendar free/busy lookup, simulated tests only (`convex/providers/composio.ts`, `convex/integrations.ts`, `src/Connections.tsx`)
 - **AssemblyAI:** optional voice transcription with bounded polling, tested with simulated responses only (`convex/providers/voice.ts`, `convex/assistant.ts`, `src/Voice.tsx`)
-- **Sentry:** optional staging error reports with fixed categories, simulated ingestion only (`convex/providers/sentry.ts`, `convex/integrations.ts`)
+- **Sentry:** optional staging error reports with fixed categories, synthetic event verified in staging (`convex/providers/sentry.ts`, `convex/integrations.ts`)
 
 ## Log
 
@@ -70,3 +70,7 @@ Verified [staging deployment 51240824707](https://github.com/Meirsudak/operiq/ac
 ### 2026-12-23 - 136151f
 
 Added private Calendar authorization, availability checks and disconnect through Composio, plus staging-only Sentry reporting. Local lint, the staging-path build and 32 tests passed. The account operator verified task transitions and persistence in one live session and a signed Photon ping. The two-user device flow, Calendar authorization, Sentry ingestion, model inference and transcription still need live tests.
+
+### 2026-12-23 - 02cdd6e
+
+The operator verified a simple Gemini draft and a synthetic Sentry event in staging. A longer checklist failed twice. Increased the bounded Gemini response budget, classified provider failures without recording prompt content, cleared stale generated fields and added per-member Photon setup guidance. Local lint, build and 40 tests passed. Live checklist retesting, two-device messaging, AssemblyAI transcription and personal Calendar authorization remain open.
