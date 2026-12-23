@@ -106,3 +106,79 @@ export function Voice({
     </div>
   );
 }
+
+interface Recognition {
+  lang: string;
+  onresult: (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+  onerror: () => void;
+  onend: () => void;
+  start(): void;
+  abort(): void;
+  stop(): void;
+}
+type RecognitionConstructor = new () => Recognition;
+
+export function Dictation({ onText }: { onText: (text: string) => void }) {
+  const browser = window as Window & {
+    SpeechRecognition?: RecognitionConstructor;
+    webkitSpeechRecognition?: RecognitionConstructor;
+  };
+  const Speech = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
+  const current = useRef<Recognition | null>(null);
+  const [listening, setListening] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(
+    () => () => {
+      const session = current.current;
+      current.current = null;
+      session?.abort();
+    },
+    [],
+  );
+  if (!Speech) return <p className="muted">Type a request or use your keyboard’s microphone to dictate.</p>;
+  function toggle() {
+    if (current.current) {
+      current.current.stop();
+      return;
+    }
+    if (!Speech) return;
+    setError('');
+    try {
+      const session = new Speech();
+      current.current = session;
+      session.lang = navigator.language;
+      session.onresult = (e) => {
+        const text = e.results[0]?.[0]?.transcript.trim();
+        if (current.current === session && text) onText(text.slice(0, 2000));
+      };
+      session.onerror = () => {
+        if (current.current === session)
+          setError('Dictation unavailable. Type your request or use the keyboard microphone.');
+      };
+      session.onend = () => {
+        if (current.current === session) {
+          current.current = null;
+          setListening(false);
+        }
+      };
+      session.start();
+      setListening(true);
+    } catch {
+      current.current = null;
+      setListening(false);
+      setError('Microphone unavailable. Type your request instead.');
+    }
+  }
+  return (
+    <div>
+      <p className="muted">
+        Browser dictation replaces the request, title and description. Your browser may send speech to its recognition
+        service.
+      </p>
+      <button type="button" onClick={toggle}>
+        {listening ? 'Stop listening' : 'Dictate task'}
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}

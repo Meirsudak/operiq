@@ -1,4 +1,4 @@
-import { Voice } from './Voice';
+import { Voice, Dictation } from './Voice';
 import { Discussion } from './Discussion';
 import { useEffect, useState } from 'react';
 import { Authenticated, Unauthenticated, AuthLoading, useAction, useMutation, useQuery } from 'convex/react';
@@ -514,6 +514,16 @@ function TeamView({
                   placeholder="Describe what needs doing"
                 />
               </label>
+              {services && !services.voice && (
+                <Dictation
+                  onText={(text) => {
+                    setDraftRequest(text);
+                    setTitle(text.slice(0, 160));
+                    setDetails(text);
+                    setDrafted(false);
+                  }}
+                />
+              )}
               {services?.voice && (
                 <Voice
                   scope={args}
@@ -1017,6 +1027,8 @@ function TeamView({
                 ['AI drafts', services.ai],
                 ['AssemblyAI', services.voice],
                 ['Photon', services.photon],
+                ['Second Photon participant', services.photon && services.second],
+                ['Photon link confirmations', services.photon && services.acknowledgement],
                 ['Photon task replies', services.photon && services.tasks],
                 ['Composio', false],
               ].map(([label, on]) => (

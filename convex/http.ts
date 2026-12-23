@@ -47,7 +47,10 @@ http.route({
       msg.status !== 'received' ||
       !content ||
       !(
-        (content.type === 'text' && typeof content.text === 'string' && content.format === 'plain') ||
+        (content.type === 'text' &&
+          typeof content.text === 'string' &&
+          content.text.length <= 4000 &&
+          content.format === 'plain') ||
         (content.type === 'voice' &&
           typeof content.attachmentId === 'string' &&
           /^pho_att_[0-9a-z]{26}$/.test(content.attachmentId))
@@ -73,6 +76,7 @@ http.route({
     await ctx.runMutation(internal.messaging.receive, {
       eventId,
       messageId,
+      parentMessageId: str(msg.parentMessageId) ?? undefined,
       projectId,
       spaceId,
       peerId,

@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** none
 - **Started:** 2026-12-22T08:05:42Z
-- **Last updated:** 2026-12-23T03:42:01Z
+- **Last updated:** 2026-12-23T03:45:50Z
 
 ## Partner evidence
 
@@ -56,3 +56,7 @@ Hardened the Photon 2.0 signed webhook for the staging iMessage test with explic
 ### 2026-12-23 - 32ed6c6
 
 Connected browser recordings and linked voice notes to reviewed drafts. Added private task replies, scheduled reminders, comments and knowledge review (`convex/tasks.ts`, `convex/messaging.ts`, `convex/knowledge.ts`, `src/App.tsx`). Local lint, build and 25 tests passed. The browser checks used simulated sessions. Live two-person delivery, transcription and model inference still need verification.
+
+### 2026-12-23 - 42add3e
+
+GitHub Actions run 51240258634 passed validation, deployed the isolated staging backend and published the Pages client. Local tests used simulated provider responses. Two authenticated sessions, actual iMessage receipt, voice transcription and model inference still require live verification.

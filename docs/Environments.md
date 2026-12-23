@@ -50,3 +50,9 @@ The hosted sandbox preview sets AuthKit devMode only when VITE_APP_ENV is Stagin
 5. Check a managers-only document is absent for the employee. Propose a team procedure as the employee and publish it as manager. Search for its text and verify the source title. Unlink both test devices and disable the messaging flags at the end of the test.
 
 Use synthetic data only. Inbox contents and task history persist in Convex. Local recordings remain in the browser until submitted. Operiq stores Photon attachment references and fetches audio only on request. Provider retention policies apply. There is no automatic data purge or production retention policy. Existing tasks created before this release have no reply code or scheduled reminder. Use new tasks for this walkthrough.
+
+### Native replies and dictation
+
+An opted-in tester can quote the original Photon assignment or reminder and send ACCEPT, DECLINE, START, BLOCK or DONE. Operiq resolves the provider message ID against the same link, member and connection generation, then checks task access and state. If the parent is unknown or conflicts with the typed code, send a new message with the printed code. Reconnecting invalidates quoted replies to earlier messages.
+
+When AssemblyAI is absent, compatible browsers offer Dictate task. This uses the browser speech service, which may send audio off the device. Type the request or use keyboard dictation when unavailable. Review the captured text before creating a task. Configuration indicators in Settings describe environment variables only.

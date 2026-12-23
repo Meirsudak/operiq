@@ -36,7 +36,7 @@ export async function eligible(ctx: Ctx, task: Pick<Doc<'tasks'>, 'orgId' | 'tea
     .query('teamMembers')
     .withIndex('by_team_member', (q) => q.eq('teamId', task.teamId).eq('memberId', memberId))
     .unique();
-  return !!member?.active && member.orgId === task.orgId && !!tm;
+  return !!member?.active && member.orgId === task.orgId && tm?.orgId === task.orgId;
 }
 export async function audit(ctx: MutationCtx, member: Doc<'memberships'>, action: string, resourceId: string) {
   await ctx.db.insert('auditEvents', { orgId: member.orgId, actorId: member._id, action, resourceId, at: Date.now() });
