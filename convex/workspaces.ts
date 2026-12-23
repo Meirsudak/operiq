@@ -35,9 +35,15 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const user = await currentUser(ctx);
     if (!user) throw new Error('Create a profile first');
+    const timezone = requiredText(args.timezone, 80);
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: timezone });
+    } catch {
+      throw new Error('Invalid time zone');
+    }
     const orgId = await ctx.db.insert('organizations', {
       name: requiredText(args.name),
-      timezone: requiredText(args.timezone, 80),
+      timezone,
     });
     const memberId = await ctx.db.insert('memberships', { orgId, userId: user._id, role: 'owner', active: true });
     const teamId = await ctx.db.insert('teams', {
