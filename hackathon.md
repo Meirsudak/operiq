@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** none
 - **Started:** 2026-12-22T08:05:42Z
-- **Last updated:** 2026-12-22T22:13:27Z
+- **Last updated:** 2026-12-23T02:59:52Z
 
 ## Partner evidence
 
@@ -43,3 +43,7 @@ Configured independent development, staging and production identity environments
 ### 2026-12-22 - f62987d
 
 Added an optional AI task-draft action with OpenAI and Gemini adapters, transactional request caps, team authorization and explicit human review before the existing task creation mutation. Model output cannot invoke tools or write tasks directly. Local lint, build and all fifteen tests pass, including invalid output, tenant rejection and rate limiting. No model credentials or identifier configured, no live inference verified; this feature is on a separate feature branch.
+
+### 2026-12-23 - 7bcd5ab
+
+Corrected invitation URLs to respect the frontend deployment base path (including GitHub Pages). Local lint, all fifteen tests and a build using the staging base path pass. End-to-end invite redemption remains to be verified.

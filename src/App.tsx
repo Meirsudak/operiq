@@ -785,7 +785,7 @@ function TeamView({
                       b.toString(16).padStart(2, '0'),
                     ).join('');
                     await invite({ ...args, token: t, role: 'employee' });
-                    const u = new URL(location.origin);
+                    const u = new URL(import.meta.env.BASE_URL, location.origin);
                     u.searchParams.set('invite', t);
                     setNotice('Invitation (expires in 24 hours): ' + u.toString());
                     try {
