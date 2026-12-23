@@ -580,3 +580,15 @@ audio {
     flex-wrap: wrap;
   }
 }
+
+.draft-fields {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.draft-fields > button {
+  justify-self: start;
+}

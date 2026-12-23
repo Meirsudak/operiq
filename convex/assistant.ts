@@ -1,9 +1,9 @@
 import { reportFailure } from './providers/sentry';
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import { action, internalMutation } from './_generated/server';
 import { internal } from './_generated/api';
 import { teamAccess, requiredText } from './lib/authz';
-import { generateTaskDraft, type TaskDraft, type DraftConfig } from './providers/taskDraft';
+import { DraftFailure, generateTaskDraft, type TaskDraft, type DraftConfig } from './providers/taskDraft';
 
 const scope = { orgId: v.id('organizations'), teamId: v.id('teams') };
 
@@ -15,9 +15,11 @@ export const reserveDraft = internalMutation({
     const { member, team, isManager } = await teamAccess(ctx, args.orgId, args.teamId);
     if (!isManager && !team.employeeCreate) throw new Error('Task creation denied');
     const now = Date.now();
+    const gemini = process.env.OPERIQ_AI_PROVIDER === 'gemini';
     const quotas = [
+      ...(gemini ? [{ key: 'gemini:minute', bucket: Math.floor(now / 60000), max: 5 }] : []),
       { key: 'workspace:' + args.orgId, bucket: Math.floor(now / 86400000), max: 50 },
-      { key: 'deployment', bucket: Math.floor(now / 86400000), max: 100 },
+      { key: 'deployment', bucket: Math.floor(now / 86400000), max: gemini ? 20 : 100 },
       { key: 'member:' + member.userId, bucket: Math.floor(now / 60000), max: 5 },
     ];
     for (const quota of quotas) {
@@ -26,7 +28,12 @@ export const reserveDraft = internalMutation({
         .withIndex('by_key', (q) => q.eq('key', quota.key))
         .unique();
       const count = prior?.bucket === quota.bucket ? prior.count : 0;
-      if (count >= quota.max) throw new Error('AI usage limit reached. Try again later.');
+      if (count >= quota.max)
+        throw new ConvexError(
+          quota.bucket === Math.floor(now / 60000)
+            ? 'AI usage limit reached. Wait a minute or enter the task manually.'
+            : 'Daily AI usage limit reached. Enter the task manually.',
+        );
       if (prior) await ctx.db.patch('aiRateLimits', prior._id, { bucket: quota.bucket, count: count + 1 });
       else await ctx.db.insert('aiRateLimits', { key: quota.key, bucket: quota.bucket, count: count + 1 });
     }
@@ -58,9 +65,10 @@ export const draftTask = action({
           ' Local timezone: ' +
           (timezone ?? 'UTC').slice(0, 80),
       );
-    } catch {
-      await reportFailure('draft');
-      throw new Error('Drafting failed. Review your request and try again.');
+    } catch (error) {
+      const failure = error instanceof DraftFailure ? error : new DraftFailure('unavailable');
+      await reportFailure(`draft.${failure.reason}`);
+      throw new ConvexError(failure.message);
     }
   },
 });
