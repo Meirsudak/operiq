@@ -176,3 +176,52 @@ it('rejects invalid Photon webhook signatures and acknowledges signed unhandled 
     vi.unstubAllEnvs();
   }
 });
+
+it('drops signed Photon messages from unapproved senders and agents before ingestion', async () => {
+  const t = convexTest(schema, modules);
+  const secret = 'whsec_' + btoa('synthetic test secret never used externally');
+  vi.stubEnv('PHOTON_WEBHOOK_SECRET', secret);
+  vi.stubEnv('PHOTON_PROJECT_ID', 'synthetic-project');
+  vi.stubEnv('PHOTON_TEST_SENDER', 'test@example.com');
+  vi.stubEnv('PHOTON_AGENT_HANDLE', '+15555550123');
+  try {
+    const msg = {
+      id: 'synthetic-message',
+      projectId: 'synthetic-project',
+      status: 'received',
+      platform: 'imessage',
+      space: { id: 'synthetic-space', projectId: 'synthetic-project', platform: 'imessage', kind: 'direct' },
+      sentBy: { id: 'human', kind: 'human', platform: 'imessage', handle: 'test@example.com' },
+      receivedBy: { id: 'agent', kind: 'agent', platform: 'imessage', handle: '+15555550123' },
+      content: { type: 'text', format: 'plain', text: 'Hello' },
+    };
+    async function post(object: typeof msg, eventId: string) {
+      const now = new Date();
+      const body = JSON.stringify({
+        id: eventId,
+        type: 'message.received',
+        apiVersion: '2026-07-01',
+        data: { object },
+      });
+      return t.fetch('/webhooks/photon', {
+        method: 'POST',
+        body,
+        headers: {
+          'webhook-id': eventId,
+          'webhook-timestamp': String(Math.floor(now.getTime() / 1000)),
+          'webhook-signature': new Webhook(secret).sign(eventId, now, body),
+        },
+      });
+    }
+    expect((await post({ ...msg, sentBy: { ...msg.sentBy, handle: 'wrong@example.com' } }, 'bad-1')).status).toBe(204);
+    expect((await post({ ...msg, sentBy: { ...msg.sentBy, kind: 'agent' } }, 'bad-2')).status).toBe(204);
+    expect((await post({ ...msg, receivedBy: { ...msg.receivedBy, handle: '+15555550124' } }, 'bad-3')).status).toBe(
+      204,
+    );
+    expect(await t.run((ctx) => ctx.db.query('photonEvents').collect())).toHaveLength(0);
+    expect((await post(msg, 'good')).status).toBe(204);
+    expect(await t.run((ctx) => ctx.db.query('photonEvents').collect())).toHaveLength(1);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
