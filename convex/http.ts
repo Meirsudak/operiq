@@ -3,10 +3,7 @@ import { httpAction } from './_generated/server';
 import { internal } from './_generated/api';
 import { Webhook } from 'standardwebhooks';
 const http = httpRouter();
-// Only explicitly approved sender and recipient handles can enter the test agent.
-function handleMatches(value: unknown, expected: string | undefined) {
-  return typeof value === 'string' && !!expected && value.toLowerCase() === expected.trim().toLowerCase();
-}
+import { allowed } from './lib/notifications';
 function object(x: unknown): Record<string, unknown> | null {
   return x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : null;
 }
@@ -48,9 +45,13 @@ http.route({
       space?.kind !== 'direct' ||
       space.projectId !== projectId ||
       msg.status !== 'received' ||
-      content?.type !== 'text' ||
-      typeof content.text !== 'string' ||
-      content.format !== 'plain' ||
+      !content ||
+      !(
+        (content.type === 'text' && typeof content.text === 'string' && content.format === 'plain') ||
+        (content.type === 'voice' &&
+          typeof content.attachmentId === 'string' &&
+          /^pho_att_[0-9a-z]{26}$/.test(content.attachmentId))
+      ) ||
       msg.platform !== 'imessage' ||
       space.platform !== 'imessage' ||
       sender?.platform !== 'imessage' ||
@@ -58,8 +59,7 @@ http.route({
       sender.kind !== 'human' ||
       receiver.kind !== 'agent' ||
       sender.id === receiver.id ||
-      !handleMatches(sender.handle, process.env.PHOTON_TEST_SENDER) ||
-      !handleMatches(receiver.handle, process.env.PHOTON_AGENT_HANDLE)
+      !allowed(str(sender.handle) ?? undefined, str(receiver.handle) ?? undefined)
     )
       return new Response(null, { status: 204 });
     const eventId = str(event.id),
@@ -78,7 +78,10 @@ http.route({
       peerId,
       agentId,
       platform,
-      text: content.text.slice(0, 4000),
+      sender: str(sender.handle)!,
+      recipient: str(receiver.handle)!,
+      attachment: content.type === 'voice' ? String(content.attachmentId) : undefined,
+      text: content.type === 'voice' ? 'Voice note' : String(content.text).slice(0, 4000),
     });
     return new Response(null, { status: 204 });
   }),

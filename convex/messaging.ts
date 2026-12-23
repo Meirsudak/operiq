@@ -1,3 +1,6 @@
+import { allowed, notify, quiet } from './lib/notifications';
+import { route } from './tasks';
+import { eligible, requiredText } from './lib/authz';
 import { v } from 'convex/values';
 import { query, mutation, internalMutation, internalAction } from './_generated/server';
 import { internal } from './_generated/api';
@@ -66,15 +69,39 @@ export const history = query({
         .take(100)
     )
       .filter((x) => x.orgId === orgId)
-      .reverse();
+      .reverse()
+      .map(({ _id, body, role, createdAt, delivery, attachment }) => ({
+        _id,
+        body,
+        role,
+        createdAt,
+        delivery,
+        voice: !!attachment,
+      }));
   },
 });
-async function queue(ctx: MutationCtx, linkId: Id<'channelLinks'>, body: string, parentMessageId: string) {
-  const id = await ctx.db.insert('outbound', { linkId, body, parentMessageId, state: 'queued', createdAt: Date.now() });
+async function queue(
+  ctx: MutationCtx,
+  linkId: Id<'channelLinks'>,
+  generation: string,
+  body: string,
+  parentMessageId: string,
+) {
+  const id = await ctx.db.insert('outbound', {
+    linkId,
+    generation,
+    body,
+    parentMessageId,
+    state: 'queued',
+    createdAt: Date.now(),
+  });
   await ctx.scheduler.runAfter(0, internal.messaging.deliver, { id });
 }
 export const receive = internalMutation({
   args: {
+    attachment: v.optional(v.string()),
+    sender: v.optional(v.string()),
+    recipient: v.optional(v.string()),
     eventId: v.string(),
     messageId: v.string(),
     projectId: v.string(),
@@ -103,7 +130,7 @@ export const receive = internalMutation({
       .unique();
     if (old?.active && (old.peerId !== a.peerId || old.agentId !== a.agentId)) return 'mismatch';
     const command = /^LINK ([a-f0-9]{64})$/i.exec(a.text.trim());
-    if (command) {
+    if (command && !a.attachment) {
       const tokenHash = await digest(command[1].toLowerCase());
       const challenge = await ctx.db
         .query('linkChallenges')
@@ -120,6 +147,9 @@ export const receive = internalMutation({
         peerId: a.peerId,
         agentId: a.agentId,
         platform: a.platform,
+        generation: a.messageId,
+        sender: a.sender,
+        recipient: a.recipient,
         active: true,
       };
       let id: Id<'channelLinks'>;
@@ -133,7 +163,8 @@ export const receive = internalMutation({
       await queue(
         ctx,
         id,
-        'Operiq connected. You can unlink in your dashboard or reply STOP. AI task processing is not enabled yet.',
+        a.messageId,
+        'Operiq connected. Reply STOP to unlink. Review messages and voice notes in your private inbox.',
         a.messageId,
       );
       return 'linked';
@@ -145,7 +176,11 @@ export const receive = internalMutation({
       await ctx.db.patch('channelLinks', old._id, { active: false });
       return 'unlinked';
     }
+    if (/^LINK\b/i.test(a.text.trim())) return 'invalid_link';
     await ctx.db.insert('messages', {
+      attachment: a.attachment,
+      link: old._id,
+      generation: old.generation,
       orgId: old.orgId,
       memberId: old.memberId,
       role: 'user',
@@ -153,7 +188,10 @@ export const receive = internalMutation({
       createdAt: Date.now(),
       source: 'photon',
     });
-    // Deliberately no model call until credentials, policy execution, and limits are in place.
+    if (!a.attachment && process.env.PHOTON_TASKS_ENABLED === 'true') {
+      const response = await route(ctx, m, a.text);
+      if (response) await notify(ctx, m._id, response, undefined, 'reply', { link: old, parent: a.messageId });
+    }
     return 'received';
   },
 });
@@ -164,8 +202,40 @@ export const beginSend = internalMutation({
     if (!o || o.state !== 'queued') return null;
     const l = await ctx.db.get('channelLinks', o.linkId);
     const m = l ? await ctx.db.get('memberships', l.memberId) : null;
-    if (!l?.active || !m?.active || m.orgId !== l.orgId) {
+    const task = o.taskId ? await ctx.db.get('tasks', o.taskId) : null;
+    const team = task ? await ctx.db.get('teams', task.teamId) : null;
+    if (
+      !l?.active ||
+      !m?.active ||
+      m.orgId !== l.orgId ||
+      !o.generation ||
+      o.generation !== l.generation ||
+      !allowed(l.sender, l.recipient) ||
+      (o.memberId && m._id !== o.memberId) ||
+      (o.taskId &&
+        (!task ||
+          !team ||
+          !(await eligible(ctx, task, m._id)) ||
+          (o.purpose === 'reminder'
+            ? team.reminders === false ||
+              task.assigneeId !== m._id ||
+              !['assigned', 'in_progress', 'blocked'].includes(task.status)
+            : task.status === 'offered'
+              ? (
+                  await ctx.db
+                    .query('offers')
+                    .withIndex('by_task_member', (q) => q.eq('taskId', task._id).eq('memberId', m._id))
+                    .unique()
+                )?.state !== 'pending'
+              : task.mode !== 'mandatory' || task.status !== 'assigned' || task.assigneeId !== m._id)))
+    ) {
+      if (o.message) await ctx.db.patch('messages', o.message, { delivery: 'cancelled' });
+
       await ctx.db.patch('outbound', id, { state: 'failed' });
+      return null;
+    }
+    if (task && quiet(m, Date.now())) {
+      await ctx.scheduler.runAfter(900000, internal.messaging.deliver, { id });
       return null;
     }
     await ctx.db.patch('outbound', id, { state: 'sending' });
@@ -177,6 +247,7 @@ export const finishSend = internalMutation({
   handler: async (ctx, a) => {
     const o = await ctx.db.get('outbound', a.id);
     if (o?.state !== 'sending') return;
+    if (o.message) await ctx.db.patch('messages', o.message, { delivery: a.ok ? 'accepted by Photon' : 'send failed' });
     await ctx.db.patch('outbound', a.id, { state: a.ok ? 'sent' : 'failed', providerId: a.providerId });
   },
 });
@@ -185,7 +256,10 @@ export const deliver = internalAction({
   handler: async (ctx, { id }) => {
     const job = await ctx.runMutation(internal.messaging.beginSend, { id });
     if (!job) return;
-    if (process.env.PHOTON_AUTO_REPLY_ENABLED !== 'true' || !job.o.parentMessageId || job.l.platform !== 'imessage') {
+    if (
+      (job.o.purpose ? process.env.PHOTON_TASKS_ENABLED : process.env.PHOTON_AUTO_REPLY_ENABLED) !== 'true' ||
+      job.l.platform !== 'imessage'
+    ) {
       await ctx.runMutation(internal.messaging.finishSend, { id, ok: false });
       return;
     }
@@ -199,12 +273,49 @@ export const deliver = internalAction({
       senderId: job.l.agentId,
       body: job.o.body,
       parentMessageId: job.o.parentMessageId,
-      idempotencyKey: 'reply:' + job.o.parentMessageId,
+      idempotencyKey: 'operiq:' + id,
     });
     await ctx.runMutation(internal.messaging.finishSend, {
       id,
       ok: result.ok,
       providerId: result.ok ? result.providerId : undefined,
     });
+  },
+});
+export const preferences = mutation({
+  args: { orgId: v.id('organizations'), timezone: v.string(), quietStart: v.number(), quietEnd: v.number() },
+  handler: async (ctx, { orgId, ...prefs }) => {
+    const m = await requireMember(ctx, orgId);
+    if (
+      ![prefs.quietStart, prefs.quietEnd].every((x) => Number.isInteger(x) && x >= 0 && x < 24) ||
+      prefs.quietStart === prefs.quietEnd
+    )
+      throw new Error('Choose distinct hours from 0 to 23');
+    quiet(prefs, Date.now());
+    await ctx.db.patch('memberships', m._id, prefs);
+  },
+});
+export const write = mutation({
+  args: { orgId: v.id('organizations'), text: v.string() },
+  handler: async (ctx, { orgId, text }) => {
+    const m = await requireMember(ctx, orgId);
+    const body = requiredText(text, 2000);
+    if (/^LINK\b/i.test(body)) throw new Error('Send link codes only to the assigned Photon line');
+    await ctx.db.insert('messages', {
+      orgId,
+      memberId: m._id,
+      role: 'user',
+      body,
+      source: 'web',
+      createdAt: Date.now(),
+    });
+    const answer = await route(ctx, m, body);
+    await notify(
+      ctx,
+      m._id,
+      answer ?? 'Saved privately. Choose “Use in task” to review and assign this request.',
+      undefined,
+      'internal',
+    );
   },
 });

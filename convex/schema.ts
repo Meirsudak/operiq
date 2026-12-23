@@ -15,13 +15,22 @@ export default defineSchema({
   aiRateLimits: defineTable({ key: v.string(), bucket: v.number(), count: v.number() }).index('by_key', ['key']),
   users: defineTable({ subject: v.string(), name: v.string() }).index('by_subject', ['subject']),
   organizations: defineTable({ name: v.string(), timezone: v.string() }),
-  memberships: defineTable({ orgId: v.id('organizations'), userId: v.id('users'), role, active: v.boolean() })
+  memberships: defineTable({
+    orgId: v.id('organizations'),
+    userId: v.id('users'),
+    role,
+    timezone: v.optional(v.string()),
+    quietStart: v.optional(v.number()),
+    quietEnd: v.optional(v.number()),
+    active: v.boolean(),
+  })
     .index('by_org_user', ['orgId', 'userId'])
     .index('by_user', ['userId'])
     .index('by_org', ['orgId']),
   teams: defineTable({
     orgId: v.id('organizations'),
     name: v.string(),
+    reminders: v.optional(v.boolean()),
     employeeCreate: v.boolean(),
     employeeDelegate: v.boolean(),
     crossTeamDelegate: v.boolean(),
@@ -63,10 +72,14 @@ export default defineSchema({
     mode,
     status,
     priority: v.union(v.literal('low'), v.literal('normal'), v.literal('high')),
+    code: v.optional(v.string()),
+    remindedAt: v.optional(v.number()),
+    source: v.optional(v.string()),
     dueAt: v.optional(v.number()),
     version: v.number(),
   })
     .index('by_team', ['teamId'])
+    .index('by_code', ['orgId', 'code'])
     .index('by_assignee', ['assigneeId'])
     .index('by_project', ['projectId']),
   offers: defineTable({
@@ -75,6 +88,7 @@ export default defineSchema({
     memberId: v.id('memberships'),
     state: v.union(v.literal('pending'), v.literal('accepted'), v.literal('declined'), v.literal('closed')),
   })
+    .index('by_member_state', ['memberId', 'state'])
     .index('by_task_member', ['taskId', 'memberId'])
     .index('by_task', ['taskId'])
     .index('by_member', ['memberId']),
@@ -87,14 +101,24 @@ export default defineSchema({
     taskVersion: v.number(),
     state: v.union(v.literal('pending'), v.literal('approved'), v.literal('rejected')),
     expiresAt: v.number(),
-  }).index('by_org', ['orgId']),
+  })
+    .index('by_team_state', ['teamId', 'state'])
+    .index('by_org', ['orgId']),
+  comments: defineTable({
+    taskId: v.id('tasks'),
+    orgId: v.id('organizations'),
+    author: v.id('memberships'),
+    body: v.string(),
+  }).index('by_task', ['taskId']),
   auditEvents: defineTable({
     orgId: v.id('organizations'),
     actorId: v.id('memberships'),
     action: v.string(),
     resourceId: v.string(),
     at: v.number(),
-  }).index('by_org', ['orgId']),
+  })
+    .index('by_resource', ['resourceId'])
+    .index('by_org', ['orgId']),
   knowledge: defineTable({
     orgId: v.id('organizations'),
     teamId: v.optional(v.id('teams')),
@@ -102,6 +126,8 @@ export default defineSchema({
     memberId: v.optional(v.id('memberships')),
     title: v.string(),
     body: v.string(),
+    pending: v.optional(v.boolean()),
+    version: v.optional(v.number()),
     authorId: v.id('memberships'),
   }).index('by_org', ['orgId']),
   channelLinks: defineTable({
@@ -111,6 +137,9 @@ export default defineSchema({
     spaceId: v.string(),
     peerId: v.string(),
     agentId: v.string(),
+    generation: v.optional(v.string()),
+    sender: v.optional(v.string()),
+    recipient: v.optional(v.string()),
     platform: v.string(),
     active: v.boolean(),
   })
@@ -127,6 +156,11 @@ export default defineSchema({
     .index('by_event', ['eventId'])
     .index('by_message', ['messageId']),
   outbound: defineTable({
+    generation: v.optional(v.string()),
+    memberId: v.optional(v.id('memberships')),
+    taskId: v.optional(v.id('tasks')),
+    purpose: v.optional(v.string()),
+    message: v.optional(v.id('messages')),
     linkId: v.id('channelLinks'),
     body: v.string(),
     state: v.union(v.literal('queued'), v.literal('sending'), v.literal('sent'), v.literal('failed')),
@@ -140,6 +174,10 @@ export default defineSchema({
     role: v.union(v.literal('user'), v.literal('assistant')),
     body: v.string(),
     createdAt: v.number(),
+    delivery: v.optional(v.string()),
+    attachment: v.optional(v.string()),
+    link: v.optional(v.id('channelLinks')),
+    generation: v.optional(v.string()),
     source: v.optional(v.union(v.literal('web'), v.literal('photon'))),
   }).index('by_member', ['memberId']),
 });
