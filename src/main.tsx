@@ -16,6 +16,9 @@ if (invite) {
   history.replaceState(null, '', clean);
 }
 
+// Hosted staging uses a different origin than WorkOS. Sandbox-only devMode
+// avoids third-party cookie blocking; never enable this for production.
+const sandboxSession = import.meta.env.VITE_APP_ENV === 'Staging';
 const configured =
   /^https?:\/\//.test(import.meta.env.VITE_CONVEX_URL || '') &&
   /^client_/.test(import.meta.env.VITE_WORKOS_CLIENT_ID || '');
@@ -28,6 +31,7 @@ createRoot(document.getElementById('root')!).render(
         <AuthKitProvider
           clientId={import.meta.env.VITE_WORKOS_CLIENT_ID}
           redirectUri={import.meta.env.VITE_WORKOS_REDIRECT_URI}
+          devMode={sandboxSession || undefined}
         >
           <ConvexProviderWithAuthKit client={convex} useAuth={useAuth}>
             <App />
