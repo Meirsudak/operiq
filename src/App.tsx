@@ -57,6 +57,9 @@ export default function App() {
           <div className="entrycard">
             <h1>Your business, in sync.</h1>
             <p>Organize tasks, coordinate teams and stay on top of every moving part.</p>
+            {import.meta.env.VITE_APP_ENV === 'Staging' && (
+              <p className="muted">Staging preview. Use test data only.</p>
+            )}
             <button className="primary" onClick={() => void signIn()}>
               Sign in to Operiq
             </button>
