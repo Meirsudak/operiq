@@ -132,6 +132,7 @@ export default defineSchema({
     state: v.union(v.literal('queued'), v.literal('sending'), v.literal('sent'), v.literal('failed')),
     createdAt: v.number(),
     providerId: v.optional(v.string()),
+    parentMessageId: v.optional(v.string()),
   }).index('by_link', ['linkId']),
   messages: defineTable({
     orgId: v.id('organizations'),
