@@ -6,16 +6,46 @@ import { mode } from './schema';
 import { teamAccess, requireMember, eligible, audit, requiredText } from './lib/authz';
 import type { MutationCtx } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
+async function allocateCode(ctx: MutationCtx, orgId: Id<'organizations'>) {
+  const code = Math.random().toString(36).slice(2, 10).padEnd(8, '0').toUpperCase();
+  if (
+    await ctx.db
+      .query('tasks')
+      .withIndex('by_code', (q) => q.eq('orgId', orgId).eq('code', code))
+      .first()
+  )
+    throw new Error('Try again');
+  return code;
+}
 async function dispatch(ctx: MutationCtx, task: Doc<'tasks'>, target?: Id<'memberships'>) {
+  if (!task.code) {
+    const code = await allocateCode(ctx, task.orgId);
+    await ctx.db.patch('tasks', task._id, { code });
+    task = { ...task, code };
+  }
   const prompt = task.mode === 'mandatory' ? 'START, BLOCK or DONE' : 'ACCEPT or DECLINE';
-  const body = task.title + ' · #' + task.code + '. Reply ' + prompt + ' followed by #' + task.code;
+  const body = [
+    task.title + ' · #' + task.code,
+    'Priority: ' + task.priority,
+    task.dueAt === undefined
+      ? ''
+      : 'Due: ' + new Date(task.dueAt).toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
+    task.details.trim()
+      ? task.details.trim().slice(0, 500) + (task.details.trim().length > 500 ? '… (full details in My work)' : '')
+      : '',
+    'Reply ' + prompt + ' followed by #' + task.code,
+  ]
+    .filter(Boolean)
+    .join('\n');
   if (task.mode === 'open') {
     const roster = await ctx.db
       .query('teamMembers')
       .withIndex('by_team', (q) => q.eq('teamId', task.teamId))
       .take(100);
+    let offered = 0;
     for (const link of roster)
       if (await eligible(ctx, task, link.memberId)) {
+        offered++;
         await notify(ctx, link.memberId, body, task);
         await ctx.db.insert('offers', {
           orgId: task.orgId,
@@ -24,6 +54,7 @@ async function dispatch(ctx: MutationCtx, task: Doc<'tasks'>, target?: Id<'membe
           state: 'pending',
         });
       }
+    if (offered === 0) throw new Error('No eligible recipients for this open offer');
     await ctx.db.patch('tasks', task._id, { status: 'offered', version: task.version + 1 });
   } else {
     if (!target || !(await eligible(ctx, task, target))) throw new Error('Invalid assignee');
@@ -103,14 +134,7 @@ export const create = mutation({
       (!Number.isSafeInteger(args.dueAt) || args.dueAt < 0 || args.dueAt > Date.now() + 5 * 366 * 86400000)
     )
       throw new Error('Invalid deadline');
-    const code = Math.random().toString(36).slice(2, 10).padEnd(8, '0').toUpperCase();
-    if (
-      await ctx.db
-        .query('tasks')
-        .withIndex('by_code', (q) => q.eq('orgId', args.orgId).eq('code', code))
-        .first()
-    )
-      throw new Error('Try again');
+    const code = await allocateCode(ctx, args.orgId);
     const id = await ctx.db.insert('tasks', {
       code,
       source: args.source,
@@ -171,11 +195,18 @@ async function respondAs(ctx: MutationCtx, task: Doc<'tasks'>, member: Doc<'memb
       .take(100);
     for (const o of others)
       if (o._id !== offer._id && o.state === 'pending') await ctx.db.patch('offers', o._id, { state: 'closed' });
-  } else if (task.mode === 'confirm') {
-    await ctx.db.patch('tasks', taskId, { status: 'blocked', assigneeId: undefined, version: task.version + 1 });
+  } else {
+    const remaining = await ctx.db
+      .query('offers')
+      .withIndex('by_task', (q) => q.eq('taskId', taskId))
+      .take(100);
+    if (task.mode === 'confirm' || !remaining.some((o) => o.state === 'pending')) {
+      await ctx.db.patch('tasks', taskId, { status: 'blocked', assigneeId: undefined, version: task.version + 1 });
+    }
   }
   await audit(ctx, member, accept ? 'task.accepted' : 'task.declined', taskId);
-  if (!accept) await notify(ctx, task.createdBy, 'Declined · ' + task.title, undefined, 'internal');
+  if (task.createdBy !== member._id || !accept)
+    await notify(ctx, task.createdBy, (accept ? 'Accepted · ' : 'Declined · ') + task.title, undefined, 'internal');
   return true;
 }
 export const progress = mutation({
@@ -201,7 +232,14 @@ async function progressAs(
     return false;
   await ctx.db.patch('tasks', task._id, { status, version: task.version + 1 });
   await audit(ctx, member, 'task.' + status, task._id);
-  if (status === 'blocked') await notify(ctx, task.createdBy, 'Blocked · ' + task.title, undefined, 'internal');
+  if (status === 'blocked' || (status === 'completed' && task.createdBy !== member._id))
+    await notify(
+      ctx,
+      task.createdBy,
+      (status === 'blocked' ? 'Blocked · ' : 'Completed · ') + task.title,
+      undefined,
+      'internal',
+    );
   return true;
 }
 export const approvals = query({
