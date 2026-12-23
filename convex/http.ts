@@ -3,6 +3,10 @@ import { httpAction } from './_generated/server';
 import { internal } from './_generated/api';
 import { Webhook } from 'standardwebhooks';
 const http = httpRouter();
+// Only explicitly approved sender and recipient handles can enter the test agent.
+function handleMatches(value: unknown, expected: string | undefined) {
+  return typeof value === 'string' && !!expected && value.toLowerCase() === expected.trim().toLowerCase();
+}
 function object(x: unknown): Record<string, unknown> | null {
   return x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : null;
 }
@@ -31,7 +35,8 @@ http.route({
       return new Response('Invalid signature', { status: 401 });
     }
     const event = object(payload);
-    if (event?.type !== 'message.received') return new Response(null, { status: 204 });
+    if (event?.type !== 'message.received' || event.apiVersion !== '2026-07-01')
+      return new Response(null, { status: 204 });
     const msg = object(object(event.data)?.object),
       space = object(msg?.space),
       sender = object(msg?.sentBy),
@@ -45,7 +50,16 @@ http.route({
       msg.status !== 'received' ||
       content?.type !== 'text' ||
       typeof content.text !== 'string' ||
-      !['imessage', 'telegram', 'whatsapp'].includes(String(msg.platform))
+      content.format !== 'plain' ||
+      msg.platform !== 'imessage' ||
+      space.platform !== 'imessage' ||
+      sender?.platform !== 'imessage' ||
+      receiver?.platform !== 'imessage' ||
+      sender.kind !== 'human' ||
+      receiver.kind !== 'agent' ||
+      sender.id === receiver.id ||
+      !handleMatches(sender.handle, process.env.PHOTON_TEST_SENDER) ||
+      !handleMatches(receiver.handle, process.env.PHOTON_AGENT_HANDLE)
     )
       return new Response(null, { status: 204 });
     const eventId = str(event.id),
