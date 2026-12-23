@@ -1,6 +1,7 @@
+import type { DraftFailure } from './taskDraft';
 // Only the isolated staging deployment may send these fixed categories.
 // Do not forward error objects, stack traces, request metadata or user context.
-type Category = 'calendar' | 'voice' | 'draft' | 'photon' | 'synthetic';
+type Category = 'calendar' | 'voice' | `draft.${DraftFailure['reason']}` | 'photon' | 'synthetic';
 function destination() {
   if (process.env.CONVEX_CLOUD_URL !== 'https://animated-grasshopper-883.convex.cloud') return;
   const match = /^https:\/\/([a-f0-9]{32})@(o\d+\.ingest(?:\.[a-z]+)?\.sentry\.io)\/(\d+)$/.exec(

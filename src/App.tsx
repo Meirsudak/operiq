@@ -1,7 +1,9 @@
 import { Connections } from './Connections';
 import { Voice, Dictation } from './Voice';
 import { Discussion } from './Discussion';
-import { useEffect, useState } from 'react';
+import { ConvexError } from 'convex/values';
+import { requestDraft } from './requestDraft';
+import { useEffect, useState, useRef } from 'react';
 import { Authenticated, Unauthenticated, AuthLoading, useAction, useMutation, useQuery } from 'convex/react';
 import { useAuth } from '@workos-inc/authkit-react';
 import { api } from '../convex/_generated/api';
@@ -23,6 +25,7 @@ function describe(s: string) {
   return s.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase());
 }
 function errorMessage(e: unknown) {
+  if (e instanceof ConvexError && typeof e.data === 'string') return e.data;
   return e instanceof Error ? e.message : 'Something went wrong';
 }
 export function Setup() {
@@ -370,17 +373,29 @@ function TeamView({
   const hits = knowledge?.filter(
     (k) => !k.pending && (k.title + ' ' + k.body).toLowerCase().includes(keyword.trim().toLowerCase()),
   );
-  function resetTask() {
+  const draftRevision = useRef(0);
+  function clearGenerated() {
     setTitle('');
     setDetails('');
+    setDue('');
+    setAssignee('');
+    setMode('confirm');
+    setDrafted(false);
+  }
+  function changeRequest(text: string) {
+    draftRevision.current++;
+    if (drafted) clearGenerated();
+    setDraftRequest(text);
+    setNotice('');
+    setError('');
+  }
+  function resetTask() {
+    draftRevision.current++;
+    clearGenerated();
     setProject('');
     setParent('');
-    setMode('confirm');
-    setAssignee('');
-    setDue('');
     setPriority('normal');
     setDraftRequest('');
-    setDrafted(false);
   }
   function fromInbox(text: string) {
     resetTask();
@@ -482,6 +497,7 @@ function TeamView({
               className="panel form"
               onSubmit={(e) => {
                 e.preventDefault();
+                if (drafting) return;
                 void run(
                   async () => {
                     await create({
@@ -506,157 +522,167 @@ function TeamView({
               }}
             >
               <h2>Create task</h2>
-              <label>
-                Task request (optional)
-                <textarea
-                  maxLength={2000}
-                  value={draftRequest}
-                  onChange={(e) => setDraftRequest(e.target.value)}
-                  placeholder="Describe what needs doing"
-                />
-              </label>
-              {services && !services.voice && (
-                <Dictation
-                  onText={(text) => {
-                    setDraftRequest(text);
-                    setTitle(text.slice(0, 160));
-                    setDetails(text);
-                    setDrafted(false);
-                  }}
-                />
-              )}
-              {services?.voice && (
-                <Voice
-                  scope={args}
-                  onText={(text) => {
-                    setDraftRequest(text);
-                    setTitle(text.slice(0, 160));
-                    setDetails(text);
-                    setDrafted(false);
-                  }}
-                />
-              )}
-              {services?.ai ? (
-                <>
-                  <p className="muted">
-                    Your request and team instructions are sent to the configured model. Review and edit its draft
-                    before creating a task.
-                  </p>
+              <fieldset className="draft-fields" disabled={drafting}>
+                <label>
+                  Task request (optional)
+                  <textarea
+                    maxLength={2000}
+                    value={draftRequest}
+                    onChange={(e) => changeRequest(e.target.value)}
+                    placeholder="Describe what needs doing"
+                  />
+                </label>
+                {services && !services.voice && (
+                  <Dictation
+                    onText={(text) => {
+                      changeRequest(text);
+                      setTitle(text.slice(0, 160));
+                      setDetails(text);
+                      setDrafted(false);
+                    }}
+                  />
+                )}
+                {services?.voice && (
+                  <Voice
+                    scope={args}
+                    onText={(text) => {
+                      changeRequest(text);
+                      setTitle(text.slice(0, 160));
+                      setDetails(text);
+                      setDrafted(false);
+                    }}
+                  />
+                )}
+                {services?.ai ? (
+                  <>
+                    <p className="muted">
+                      Your request and team instructions are sent to the configured model. Review and edit its draft
+                      before creating a task.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={drafting || !draftRequest.trim()}
+                      onClick={() => {
+                        const revision = ++draftRevision.current;
+                        setDrafting(true);
+                        void run(async () => {
+                          try {
+                            const draft = await requestDraft({
+                              clear: clearGenerated,
+                              generated: drafted,
+                              current: () => draftRevision.current === revision,
+                              generate: () => draftTask({ ...args, timezone, request: draftRequest }),
+                            });
+                            if (!draft) return;
+                            setNotice('Draft ready. Review and choose the assignment before creating.');
+                            setDrafted(true);
+                            const matches = roster?.filter(
+                              (r) => r.name.trim().toLowerCase() === draft.recipient?.toLowerCase(),
+                            );
+                            setAssignee(matches?.length === 1 && draft.mode !== 'open' ? matches[0].id : '');
+                            setMode(draft.mode ?? 'confirm');
+                            setDue(draft.due ?? '');
+                            setTitle(draft.title);
+                            setDetails(draft.details);
+                          } finally {
+                            setDrafting(false);
+                          }
+                        });
+                      }}
+                    >
+                      {drafting ? 'Drafting…' : 'Generate draft'}
+                    </button>
+                  </>
+                ) : (
                   <button
                     type="button"
-                    disabled={drafting || !draftRequest.trim()}
+                    disabled={!draftRequest.trim()}
                     onClick={() => {
-                      setDrafting(true);
-                      void run(async () => {
-                        try {
-                          const draft = await draftTask({ ...args, timezone, request: draftRequest });
-                          setDrafted(true);
-                          const matches = roster?.filter(
-                            (r) => r.name.trim().toLowerCase() === draft.recipient?.toLowerCase(),
-                          );
-                          setAssignee(matches?.length === 1 && draft.mode !== 'open' ? matches[0].id : '');
-                          setMode(draft.mode ?? 'confirm');
-                          setDue(draft.due ?? '');
-                          setTitle(draft.title);
-                          setDetails(draft.details);
-                        } finally {
-                          setDrafting(false);
-                        }
-                      }, 'Draft ready. Review and choose the assignment before creating.');
+                      setTitle(draftRequest.slice(0, 160));
+                      setDetails(draftRequest);
+                      setDrafted(false);
                     }}
                   >
-                    {drafting ? 'Drafting…' : 'Generate draft'}
+                    Use request as task
                   </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  disabled={!draftRequest.trim()}
-                  onClick={() => {
-                    setTitle(draftRequest.slice(0, 160));
-                    setDetails(draftRequest);
-                    setDrafted(false);
-                  }}
-                >
-                  Use request as task
-                </button>
-              )}
-              <label>
-                Title
-                <input required maxLength={160} value={title} onChange={(e) => setTitle(e.target.value)} />
-              </label>
-              <label>
-                Description
-                <textarea value={details} onChange={(e) => setDetails(e.target.value)} />
-              </label>
-              <div className="fields">
+                )}
                 <label>
-                  Assignment
-                  <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
-                    <option value="mandatory">Mandatory</option>
-                    <option value="confirm">Accept or decline</option>
-                    <option value="open">Open offer</option>
-                  </select>
+                  Title
+                  <input required maxLength={160} value={title} onChange={(e) => setTitle(e.target.value)} />
                 </label>
-                {mode !== 'open' && (
+                <label>
+                  Description
+                  <textarea value={details} onChange={(e) => setDetails(e.target.value)} />
+                </label>
+                <div className="fields">
                   <label>
-                    Assignee
-                    <select required value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-                      <option value="">Choose</option>
-                      {roster?.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
+                    Assignment
+                    <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
+                      <option value="mandatory">Mandatory</option>
+                      <option value="confirm">Accept or decline</option>
+                      <option value="open">Open offer</option>
+                    </select>
+                  </label>
+                  {mode !== 'open' && (
+                    <label>
+                      Assignee
+                      <select required value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+                        <option value="">Choose</option>
+                        {roster?.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <label>
+                    Priority
+                    <select value={priority} onChange={(e) => setPriority(e.target.value as typeof priority)}>
+                      <option value="low">Low</option>
+                      <option value="normal">Normal</option>
+                      <option value="high">High</option>
+                    </select>
+                  </label>
+                  <label>
+                    Due date ({timezone})
+                    <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
+                  </label>
+                  <label>
+                    Project
+                    <select
+                      value={project}
+                      onChange={(e) => {
+                        setProject(e.target.value);
+                        setParent('');
+                      }}
+                    >
+                      <option value="">None</option>
+                      {projects?.map((p) => (
+                        <option key={p._id} value={p._id}>
+                          {p.name}
                         </option>
                       ))}
                     </select>
                   </label>
+                  <label>
+                    Parent task
+                    <select value={parent} onChange={(e) => setParent(e.target.value)}>
+                      <option value="">None</option>
+                      {tasks
+                        ?.filter((t) => !t.parentId && (t.projectId ?? '') === project)
+                        .map((t) => (
+                          <option key={t._id} value={t._id}>
+                            {t.title}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                </div>
+                {team.requireAssignmentApproval && (!manager || drafted) && (
+                  <p>Review in Approvals before this assignment goes out.</p>
                 )}
-                <label>
-                  Priority
-                  <select value={priority} onChange={(e) => setPriority(e.target.value as typeof priority)}>
-                    <option value="low">Low</option>
-                    <option value="normal">Normal</option>
-                    <option value="high">High</option>
-                  </select>
-                </label>
-                <label>
-                  Due date ({timezone})
-                  <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
-                </label>
-                <label>
-                  Project
-                  <select
-                    value={project}
-                    onChange={(e) => {
-                      setProject(e.target.value);
-                      setParent('');
-                    }}
-                  >
-                    <option value="">None</option>
-                    {projects?.map((p) => (
-                      <option key={p._id} value={p._id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Parent task
-                  <select value={parent} onChange={(e) => setParent(e.target.value)}>
-                    <option value="">None</option>
-                    {tasks
-                      ?.filter((t) => !t.parentId && (t.projectId ?? '') === project)
-                      .map((t) => (
-                        <option key={t._id} value={t._id}>
-                          {t.title}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-              </div>
-              {team.requireAssignmentApproval && (!manager || drafted) && (
-                <p>Review in Approvals before this assignment goes out.</p>
-              )}
+              </fieldset>
               <button disabled={drafting} className="primary">
                 {drafted ? 'Confirm and create task' : 'Create task'}
               </button>
@@ -913,15 +939,36 @@ function TeamView({
         <>
           <section className="panel">
             <h2>Messaging connections</h2>
-            <p>
-              Connect an opted-in Photon direct conversation once the workspace operator has configured a line or bot.
-              Send the generated LINK code from that conversation.
-            </p>
+            {services && links && (
+              <div role="status">
+                {!services.photon ? (
+                  <p>
+                    iMessage is waiting for the workspace operator to configure the Photon line. You can use the private
+                    Inbox below.
+                  </p>
+                ) : !links.some((l) => l.eligible) ? (
+                  <p>
+                    Generate a code and send it from your own iMessage account to your assigned Photon number. Keep the
+                    code private.
+                  </p>
+                ) : !member.timezone ? (
+                  <>
+                    <p>Your line is linked. Save notification hours to receive assignments and reminders.</p>
+                    <button onClick={() => navigate('Settings')}>Open notification settings</button>
+                  </>
+                ) : !services.tasks ? (
+                  <p>Your line is linked. The workspace operator still needs to enable Photon task messages.</p>
+                ) : (
+                  <p>Your line is linked and task messages are enabled. Reply STOP to unlink.</p>
+                )}
+              </div>
+            )}
             {links
               ?.filter((l) => l.active)
               .map((l) => (
                 <div className="activity" key={l.id}>
-                  {l.platform}{' '}
+                  {l.platform === 'imessage' ? 'iMessage' : l.platform}{' '}
+                  {l.eligible ? '· linked' : '· check assigned line and relink'}
                   <button onClick={() => void run(() => unlink({ orgId, linkId: l.id }), 'Disconnected')}>
                     Unlink
                   </button>
@@ -929,6 +976,7 @@ function TeamView({
               ))}
             <button
               className="primary"
+              disabled={!services?.photon}
               onClick={() =>
                 void run(async () => {
                   const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>

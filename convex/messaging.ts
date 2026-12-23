@@ -43,10 +43,21 @@ export const links = query({
       await ctx.db
         .query('channelLinks')
         .withIndex('by_member', (q) => q.eq('memberId', m._id))
+        .order('desc')
         .take(20)
     )
       .filter((l) => l.orgId === orgId)
-      .map((l) => ({ id: l._id, platform: l.platform, active: l.active }));
+      .map((l) => ({
+        id: l._id,
+        platform: l.platform,
+        active: l.active,
+        eligible:
+          l.active &&
+          l.platform === 'imessage' &&
+          !!l.generation &&
+          l.projectId === process.env.PHOTON_PROJECT_ID &&
+          allowed(l.sender, l.recipient),
+      }));
   },
 });
 export const unlink = mutation({

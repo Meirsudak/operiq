@@ -12,7 +12,7 @@ Photon remains the only implemented messaging provider. Inbound verification and
 
 | Area | Architecture | Status |
 |---|---|---|
-| AI models | Provider-independent task draft; OpenAI and Gemini adapters; server-side credentials; existing authorized task mutation | Draft-only slice implemented, live calls pending |
+| AI models | Provider-independent task draft; OpenAI and Gemini adapters; server-side credentials; existing authorized task mutation | Simple Gemini draft verified in staging, checklist retest pending |
 | Transcription | AssemblyAI upload and bounded polling | Optional, live calls pending |
 | External tools | Personal Google Calendar free/busy via Composio | Implemented, live OAuth pending |
 | Automations | Validated triggers and actions, scoped to teams or employees | Planned |
@@ -26,7 +26,7 @@ This is a source-level extension architecture; untrusted third-party plugin load
 
 Set `OPERIQ_AI_PROVIDER` to `openai` or `gemini`, `OPERIQ_AI_MODEL` to a compatible model identifier, and `OPERIQ_AI_API_KEY` in the specific Convex deployment. Do not set these as Vite variables. Without all three, drafting is disabled. The project does not select a default model or provision a paid account. Confirm model availability, budget and data handling before connecting a provider.
 
-The model sees only an explicit task description and the selected team's instructions and current time zone, not the database, organization knowledge, identities or external tools. The validated draft can include a recipient name, mode and local deadline. The form matches only one exact roster name. The user reviews the assignment and submits through the normal permission checks. The default team policy also holds AI drafts for manager approval. Requests are capped at 5 per user per minute 50 per workspace per UTC day and 100 per deployment per UTC day, with bounded input and output, no automatic retries, and no model-triggered writes. These are request limits, not a guaranteed dollar cap; set provider-side spending limits too. Use synthetic data for staging.
+The model sees only an explicit task description and the selected team's instructions and current time zone, not the database, organization knowledge, identities or external tools. The validated draft can include a recipient name, mode and local deadline. The form matches only one exact roster name. The user reviews the assignment and submits through the normal permission checks. The default team policy also holds AI drafts for manager approval. Gemini is capped across the deployment at 5 requests per minute and 20 per UTC day based on the observed free allowance. All adapters also enforce 5 requests per user per minute, 50 per workspace per UTC day and 100 per deployment per UTC day, with bounded input and output, no automatic retries, and no model-triggered writes. These are request limits, not a guaranteed dollar cap; set provider-side spending limits too. Use synthetic data for staging.
 
 ## Voice input
 

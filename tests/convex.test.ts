@@ -410,6 +410,13 @@ it('routes signed Photon replies exactly once, isolates voice notes and honors S
   await f.employee.mutation(api.messaging.preferences, { orgId, timezone: 'UTC', quietStart: 22, quietEnd: 7 });
   await f.employee.mutation(api.messaging.requestLink, { orgId, token });
   await post('link', 'LINK ' + token);
+  const [link] = await f.employee.query(api.messaging.links, { orgId });
+  expect(link.eligible).toBe(true);
+  expect(Object.keys(link).sort()).toEqual(['active', 'eligible', 'id', 'platform']);
+  expect(await f.second.query(api.messaging.links, { orgId })).toEqual([]);
+  vi.stubEnv('PHOTON_SECOND_SENDER', 'revoked');
+  expect((await f.employee.query(api.messaging.links, { orgId }))[0].eligible).toBe(false);
+  vi.stubEnv('PHOTON_SECOND_SENDER', 'test-human');
   await post('audio', 'voice');
   const [note] = await f.employee.query(api.messaging.history, { orgId });
   expect(note.voice).toBe(true);
@@ -543,16 +550,14 @@ describe('private calendar connections and staging monitoring', () => {
     expect(mock).toHaveBeenCalledTimes(2);
     const start = Date.now() + 100000,
       end = start + 60000;
-    mock
-      .mockResolvedValueOnce(Response.json(account))
-      .mockResolvedValueOnce(
-        Response.json({
-          status: 200,
-          data: {
-            calendars: { primary: { busy: [{ start: new Date(start), end: new Date(end), title: 'private' }] } },
-          },
-        }),
-      );
+    mock.mockResolvedValueOnce(Response.json(account)).mockResolvedValueOnce(
+      Response.json({
+        status: 200,
+        data: {
+          calendars: { primary: { busy: [{ start: new Date(start), end: new Date(end), title: 'private' }] } },
+        },
+      }),
+    );
     const result = await f.employee.action(api.integrations.run, { orgId, operation: 'check' });
     expect(result.busy).toEqual([{ start, end }]);
     expect(JSON.parse(mock.mock.calls[3][1].body)).toMatchObject({
@@ -595,4 +600,32 @@ describe('private calendar connections and staging monitoring', () => {
     expect(Object.keys(event).sort()).toEqual(['environment', 'event_id', 'level', 'message', 'platform', 'timestamp']);
     expect(event.message).toContain('synthetic');
   });
+});
+
+it('shares the Gemini free minute limit across users and never exposes provider output', async () => {
+  const { owner, employee, orgId, teamId } = await fixture();
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-23T17:00:00Z'));
+  vi.stubEnv('OPERIQ_AI_PROVIDER', 'gemini');
+  vi.stubEnv('OPERIQ_AI_MODEL', 'gemini-helium');
+  vi.stubEnv('OPERIQ_AI_API_KEY', 'fake');
+  const mock = vi
+    .fn()
+    .mockImplementation(async () =>
+      Response.json({ choices: [{ finish_reason: 'length', message: { content: 'private output' } }] }),
+    );
+  vi.stubGlobal('fetch', mock);
+  const args = { orgId, teamId, request: 'private request' };
+  await expect(owner.action(api.assistant.draftTask, args)).rejects.toThrow('response space');
+  for (let i = 0; i < 4; i++) await owner.mutation(internal.assistant.reserveDraft, { orgId, teamId });
+  await expect(employee.action(api.assistant.draftTask, args)).rejects.toThrow('usage limit');
+  expect(mock).toHaveBeenCalledTimes(1);
+  for (let minute = 1; minute <= 3; minute++) {
+    vi.advanceTimersByTime(60000);
+    for (let i = 0; i < 5; i++) await employee.mutation(internal.assistant.reserveDraft, { orgId, teamId });
+  }
+  vi.advanceTimersByTime(60000);
+  await expect(owner.mutation(internal.assistant.reserveDraft, { orgId, teamId })).rejects.toThrow(
+    'Daily AI usage limit',
+  );
 });
