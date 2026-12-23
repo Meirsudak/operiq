@@ -1,3 +1,5 @@
+import { Voice } from './Voice';
+import { Discussion } from './Discussion';
 import { useEffect, useState } from 'react';
 import { Authenticated, Unauthenticated, AuthLoading, useAction, useMutation, useQuery } from 'convex/react';
 import { useAuth } from '@workos-inc/authkit-react';
@@ -303,7 +305,14 @@ function Workspace({ onSignOut }: { onSignOut: () => void }) {
             </div>
           )}
           {team ? (
-            <TeamView key={team._id} orgId={current} team={team} member={selected.membership} page={page} />
+            <TeamView
+              navigate={setPage}
+              key={team._id}
+              orgId={current}
+              team={team}
+              member={selected.membership}
+              page={page}
+            />
           ) : (
             <div className="panel">No teams available. Ask your workspace owner for an invitation.</div>
           )}
@@ -313,6 +322,7 @@ function Workspace({ onSignOut }: { onSignOut: () => void }) {
   );
 }
 function TeamView({
+  navigate,
   orgId,
   team,
   member,
@@ -322,6 +332,7 @@ function TeamView({
   team: Doc<'teams'>;
   member: Doc<'memberships'>;
   page: Page;
+  navigate: (p: Page) => void;
 }) {
   const args = { orgId, teamId: team._id };
   const tasks = useQuery(api.tasks.list, args),
@@ -342,6 +353,42 @@ function TeamView({
     policy = useMutation(api.workspaces.setPolicy),
     requestLink = useMutation(api.messaging.requestLink),
     unlink = useMutation(api.messaging.unlink);
+  const services = useQuery(api.assistant.services, { orgId });
+  const review = useMutation(api.knowledge.review),
+    write = useMutation(api.messaging.write),
+    preferences = useMutation(api.messaging.preferences),
+    voice = useAction(api.assistant.voice);
+  const [drafted, setDrafted] = useState(false),
+    [message, setMessage] = useState(''),
+    [keyword, setKeyword] = useState(''),
+    [reader, setReader] = useState(''),
+    [reminders, setReminders] = useState(team.reminders ?? true),
+    [inviteRole, setInviteRole] = useState<'employee' | 'manager'>('employee'),
+    [priority, setPriority] = useState<'normal' | 'high' | 'low'>('normal');
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const hits = knowledge?.filter(
+    (k) => !k.pending && (k.title + ' ' + k.body).toLowerCase().includes(keyword.trim().toLowerCase()),
+  );
+  function resetTask() {
+    setTitle('');
+    setDetails('');
+    setProject('');
+    setParent('');
+    setMode('confirm');
+    setAssignee('');
+    setDue('');
+    setPriority('normal');
+    setDraftRequest('');
+    setDrafted(false);
+  }
+  function fromInbox(text: string) {
+    resetTask();
+    setDraftRequest(text.slice(0, 2000));
+    setTitle(text.slice(0, 160));
+    setDetails(text.length > 160 ? text : '');
+    setForm(true);
+    navigate('My work');
+  }
   const draftTask = useAction(api.assistant.draftTask);
   const [draftRequest, setDraftRequest] = useState('');
   const [drafting, setDrafting] = useState(false);
@@ -357,7 +404,7 @@ function TeamView({
     [form, setForm] = useState(false),
     [name, setName] = useState(''),
     [body, setBody] = useState(''),
-    [scope, setScope] = useState<'organization' | 'team' | 'manager'>('team'),
+    [scope, setScope] = useState<'organization' | 'team' | 'manager' | 'individual'>('team'),
     [instructions, setInstructions] = useState(team.instructions),
     [delegation, setDelegation] = useState(team.employeeDelegate),
     [requireApproval, setRequireApproval] = useState(team.requireAssignmentApproval),
@@ -375,7 +422,7 @@ function TeamView({
   }
   const displayed =
     page === 'My work'
-      ? tasks?.filter((t) => t.assigneeId === member._id || t.createdBy === member._id || t.status === 'offered')
+      ? tasks?.filter((t) => t.assigneeId === member._id || t.createdBy === member._id || t.canRespond)
       : tasks;
   const nameFor = (id?: Id<'memberships'>) => roster?.find((r) => r.id === id)?.name ?? 'Unassigned';
   return (
@@ -390,7 +437,7 @@ function TeamView({
               : page === 'My work'
                 ? 'Your assignments and open offers.'
                 : page === 'Inbox'
-                  ? 'Your private incoming messages. AI replies are not configured yet.'
+                  ? 'Turn private notes into tasks or reply to assignments by code.'
                   : page === 'Approvals'
                     ? 'Review actions before they are carried out.'
                     : page === 'Knowledge'
@@ -400,7 +447,7 @@ function TeamView({
                         : 'Configure this team and invite members.'}
           </p>
         </div>
-        {(page === 'Overview' || page === 'My work') && (
+        {(manager || team.employeeCreate) && (page === 'Overview' || page === 'My work') && (
           <button className="primary" onClick={() => setForm((v) => !v)}>
             + New task
           </button>
@@ -434,27 +481,32 @@ function TeamView({
               className="panel form"
               onSubmit={(e) => {
                 e.preventDefault();
-                void run(async () => {
-                  await create({
-                    ...args,
-                    title,
-                    details,
-                    mode,
-                    assigneeId: mode === 'open' ? undefined : (assignee as Id<'memberships'>),
-                    projectId: project ? (project as Id<'projects'>) : undefined,
-                    parentId: parent ? (parent as Id<'tasks'>) : undefined,
-                    dueAt: due ? new Date(due).getTime() : undefined,
-                    priority: 'normal',
-                  });
-                  setTitle('');
-                  setDetails('');
-                  setForm(false);
-                }, 'Task created');
+                void run(
+                  async () => {
+                    await create({
+                      ...args,
+                      title,
+                      details,
+                      mode,
+                      assigneeId: mode === 'open' ? undefined : (assignee as Id<'memberships'>),
+                      projectId: project ? (project as Id<'projects'>) : undefined,
+                      parentId: parent ? (parent as Id<'tasks'>) : undefined,
+                      dueAt: due ? new Date(due).getTime() : undefined,
+                      priority,
+                      source: drafted ? 'draft' : 'manual',
+                    });
+                    resetTask();
+                    setForm(false);
+                  },
+                  team.requireAssignmentApproval && (!manager || drafted)
+                    ? 'Task submitted for approval'
+                    : 'Task created',
+                );
               }}
             >
               <h2>Create task</h2>
               <label>
-                Draft with AI (optional)
+                Task request (optional)
                 <textarea
                   maxLength={2000}
                   value={draftRequest}
@@ -462,31 +514,65 @@ function TeamView({
                   placeholder="Describe what needs doing"
                 />
               </label>
-              <p className="muted">
-                Your request and team instructions are sent to the configured model. Review and edit its draft before
-                creating a task.
-              </p>
-              <button
-                type="button"
-                disabled={drafting || !draftRequest.trim()}
-                onClick={() => {
-                  setDrafting(true);
-                  void run(async () => {
-                    try {
-                      const draft = await draftTask({ ...args, request: draftRequest });
-                      setTitle(draft.title);
-                      setDetails(draft.details);
-                    } finally {
-                      setDrafting(false);
-                    }
-                  }, 'Draft ready. Review and choose the assignment before creating.');
-                }}
-              >
-                {drafting ? 'Drafting…' : 'Generate draft'}
-              </button>
+              {services?.voice && (
+                <Voice
+                  scope={args}
+                  onText={(text) => {
+                    setDraftRequest(text);
+                    setTitle(text.slice(0, 160));
+                    setDetails(text);
+                    setDrafted(false);
+                  }}
+                />
+              )}
+              {services?.ai ? (
+                <>
+                  <p className="muted">
+                    Your request and team instructions are sent to the configured model. Review and edit its draft
+                    before creating a task.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={drafting || !draftRequest.trim()}
+                    onClick={() => {
+                      setDrafting(true);
+                      void run(async () => {
+                        try {
+                          const draft = await draftTask({ ...args, timezone, request: draftRequest });
+                          setDrafted(true);
+                          const matches = roster?.filter(
+                            (r) => r.name.trim().toLowerCase() === draft.recipient?.toLowerCase(),
+                          );
+                          setAssignee(matches?.length === 1 && draft.mode !== 'open' ? matches[0].id : '');
+                          setMode(draft.mode ?? 'confirm');
+                          setDue(draft.due ?? '');
+                          setTitle(draft.title);
+                          setDetails(draft.details);
+                        } finally {
+                          setDrafting(false);
+                        }
+                      }, 'Draft ready. Review and choose the assignment before creating.');
+                    }}
+                  >
+                    {drafting ? 'Drafting…' : 'Generate draft'}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!draftRequest.trim()}
+                  onClick={() => {
+                    setTitle(draftRequest.slice(0, 160));
+                    setDetails(draftRequest);
+                    setDrafted(false);
+                  }}
+                >
+                  Use request as task
+                </button>
+              )}
               <label>
                 Title
-                <input required value={title} onChange={(e) => setTitle(e.target.value)} />
+                <input required maxLength={160} value={title} onChange={(e) => setTitle(e.target.value)} />
               </label>
               <label>
                 Description
@@ -515,7 +601,15 @@ function TeamView({
                   </label>
                 )}
                 <label>
-                  Due date
+                  Priority
+                  <select value={priority} onChange={(e) => setPriority(e.target.value as typeof priority)}>
+                    <option value="low">Low</option>
+                    <option value="normal">Normal</option>
+                    <option value="high">High</option>
+                  </select>
+                </label>
+                <label>
+                  Due date ({timezone})
                   <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
                 </label>
                 <label>
@@ -549,7 +643,12 @@ function TeamView({
                   </select>
                 </label>
               </div>
-              <button className="primary">Create task</button>
+              {team.requireAssignmentApproval && (!manager || drafted) && (
+                <p>Review in Approvals before this assignment goes out.</p>
+              )}
+              <button disabled={drafting} className="primary">
+                {drafted ? 'Confirm and create task' : 'Create task'}
+              </button>
             </form>
           )}
           <section className="panel">
@@ -572,13 +671,17 @@ function TeamView({
                   <div className="task-title">
                     <strong>{t.title}</strong>
                     <small>
-                      {nameFor(t.assigneeId)}
-                      {t.dueAt ? ' · ' + new Date(t.dueAt).toLocaleDateString() : ''}
+                      {t.code && '#' + t.code + ' · '}
+                      {nameFor(t.assigneeId)} · {t.priority} priority · {t.source ?? 'manual'}
+                      {t.parentId && ' · Subtask'}
+                      {t.dueAt ? ' · ' + new Date(t.dueAt).toLocaleString() : ''}
                     </small>
                     {t.details && <p>{t.details}</p>}
+                    {t.remindedAt && <small>Reminder in inbox · {new Date(t.remindedAt).toLocaleString()}</small>}
+                    <Discussion taskId={t._id} name={nameFor} />
                   </div>
                   <span className={'tag ' + t.status}>{describe(t.status)}</span>
-                  {t.status === 'offered' && (t.mode === 'open' || t.assigneeId === member._id) && (
+                  {t.canRespond && (
                     <div className="actions">
                       <button onClick={() => void run(() => respond({ taskId: t._id, accept: true }), 'Accepted')}>
                         Accept
@@ -589,11 +692,19 @@ function TeamView({
                     </div>
                   )}
                   {['assigned', 'in_progress', 'blocked'].includes(t.status) &&
+                    t.assigneeId &&
                     (t.assigneeId === member._id || manager) && (
                       <div className="actions">
-                        <button onClick={() => void run(() => progress({ taskId: t._id, status: 'in_progress' }))}>
-                          Start
-                        </button>
+                        {t.status !== 'in_progress' && (
+                          <button onClick={() => void run(() => progress({ taskId: t._id, status: 'in_progress' }))}>
+                            Start
+                          </button>
+                        )}
+                        {t.status !== 'blocked' && (
+                          <button onClick={() => void run(() => progress({ taskId: t._id, status: 'blocked' }))}>
+                            Block
+                          </button>
+                        )}
                         <button onClick={() => void run(() => progress({ taskId: t._id, status: 'completed' }))}>
                           Complete
                         </button>
@@ -640,7 +751,17 @@ function TeamView({
           )}
           {projects?.map((p) => (
             <div className="activity" key={p._id}>
-              {p.name}
+              <details>
+                <summary>{p.name}</summary>
+                {tasks
+                  ?.filter((t) => t.projectId === p._id)
+                  .map((t) => (
+                    <p key={t._id}>
+                      {t.title} · {describe(t.status)} · {nameFor(t.assigneeId)}
+                    </p>
+                  ))}
+                {!tasks?.some((t) => t.projectId === p._id) && <p>No visible tasks yet.</p>}
+              </details>
             </div>
           ))}
           {projects?.length === 0 && <p className="muted">No projects yet.</p>}
@@ -652,7 +773,12 @@ function TeamView({
           {approvals?.length ? (
             approvals.map((a) => (
               <div className="activity" key={a._id}>
-                <span>{tasks?.find((t) => t._id === a.taskId)?.title ?? 'Task assignment'}</span>
+                <span>
+                  {tasks?.find((t) => t._id === a.taskId)?.title ?? 'Task assignment'} · {nameFor(a.requesterId)} →{' '}
+                  {a.targetId ? nameFor(a.targetId) : 'Open offer'}
+                  <br />
+                  <small>Expires {new Date(a.expiresAt).toLocaleString()}</small>
+                </span>
                 <div className="actions">
                   <button
                     className="primary"
@@ -672,13 +798,19 @@ function TeamView({
       {page === 'Knowledge' && (
         <section className="panel">
           <h2>Accessible knowledge</h2>
-          {manager && (
+          {
             <form
               className="form"
               onSubmit={(e) => {
                 e.preventDefault();
                 void run(async () => {
-                  await addKnowledge({ ...args, title: name, body, scope });
+                  await addKnowledge({
+                    ...args,
+                    title: name,
+                    body,
+                    scope: manager ? scope : 'team',
+                    memberId: scope === 'individual' && manager ? (reader as Id<'memberships'>) : undefined,
+                  });
                   setName('');
                   setBody('');
                 }, 'Saved');
@@ -696,18 +828,72 @@ function TeamView({
                 Visibility
                 <select value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
                   <option value="team">Team</option>
-                  <option value="manager">Team managers</option>
+                  {manager && (
+                    <>
+                      <option value="manager">Team managers</option>
+                      <option value="individual">Individual</option>
+                    </>
+                  )}
                   {member.role === 'owner' && <option value="organization">Organization</option>}
                 </select>
               </label>
-              <button className="primary">Save knowledge</button>
+              {manager && scope === 'individual' && (
+                <label>
+                  Reader
+                  <select required value={reader} onChange={(e) => setReader(e.target.value)}>
+                    <option value="">Select person</option>
+                    {roster?.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <button className="primary">{manager ? 'Save knowledge' : 'Propose team procedure'}</button>
             </form>
-          )}
-          {knowledge?.map((k) => (
+          }
+          <label>
+            Search procedures
+            <input
+              type="search"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder="Enter a keyword"
+            />
+          </label>
+          {keyword.trim() && hits?.length === 0 && <p>No matching procedure in your accessible sources.</p>}
+          {knowledge
+            ?.filter((k) => k.pending)
+            .map((k) => (
+              <article className="knowledge" key={k._id}>
+                <strong>Pending · {k.title}</strong>
+                <p>{k.body}</p>
+                {manager && (
+                  <div className="actions">
+                    {[true, false].map((approve) => (
+                      <button key={String(approve)} onClick={() => void run(() => review({ id: k._id, approve }))}>
+                        {approve ? 'Publish' : 'Reject'}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </article>
+            ))}
+          {hits?.map((k) => (
             <article className="knowledge" key={k._id}>
-              <strong>{k.title}</strong>
+              <strong>
+                {k.title} · v{k.version ?? 1}
+              </strong>
               <span className="tag">{k.scope}</span>
-              <p>{k.body}</p>
+              <p>
+                {keyword.trim()
+                  ? k.body.slice(
+                      Math.max(0, k.body.toLowerCase().indexOf(keyword.trim().toLowerCase()) - 80),
+                      Math.max(0, k.body.toLowerCase().indexOf(keyword.trim().toLowerCase())) + 240,
+                    )
+                  : k.body}
+              </p>
             </article>
           ))}
         </section>
@@ -752,14 +938,70 @@ function TeamView({
           </section>
           <section className="panel">
             <h2>Private inbox</h2>
+            <p className="muted">
+              Only you can see this inbox in the app. Notes stay in this workspace. Creating a task shares its contents
+              with authorized team members.
+            </p>
+            <form
+              className="form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run(async () => {
+                  await write({ orgId, text: message });
+                  setMessage('');
+                });
+              }}
+            >
+              <label>
+                Note or task reply
+                <textarea
+                  required
+                  maxLength={2000}
+                  placeholder="Pack the order or DONE #AB123456"
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                />
+              </label>
+              <button className="primary">Send</button>
+            </form>
             {history?.length ? (
-              history.map((m) => (
-                <div className="knowledge" key={m._id}>
-                  <strong>{m.role === 'user' ? 'You' : 'Operiq'}</strong>
-                  <p>{m.body}</p>
-                  <small>{new Date(m.createdAt).toLocaleString()}</small>
-                </div>
-              ))
+              history
+                .slice()
+                .reverse()
+                .map((m) => (
+                  <div className="knowledge" key={m._id}>
+                    <strong>{m.role === 'user' ? 'You' : 'Operiq'}</strong>
+                    <p>{m.body}</p>
+                    <small>
+                      {new Date(m.createdAt).toLocaleString()} {m.delivery && ' · ' + m.delivery}
+                    </small>
+                    {m.role === 'user' &&
+                      (manager || team.employeeCreate) &&
+                      (m.voice ? (
+                        services?.voice ? (
+                          <button
+                            disabled={drafting}
+                            onClick={() =>
+                              void run(async () => {
+                                setDrafting(true);
+                                try {
+                                  fromInbox(await voice({ ...args, input: { message: m._id } }));
+                                } finally {
+                                  setDrafting(false);
+                                }
+                              })
+                            }
+                          >
+                            Transcribe with AssemblyAI and review
+                          </button>
+                        ) : (
+                          <p>Transcription unavailable. Type a note instead.</p>
+                        )
+                      ) : (
+                        <button onClick={() => fromInbox(m.body)}>Use in task</button>
+                      ))}
+                  </div>
+                ))
             ) : (
               <p className="muted">No messages received yet.</p>
             )}
@@ -769,7 +1011,67 @@ function TeamView({
       {page === 'Settings' && (
         <>
           <section className="panel">
+            <h2>Integrations</h2>
+            {services &&
+              [
+                ['AI drafts', services.ai],
+                ['AssemblyAI', services.voice],
+                ['Photon', services.photon],
+                ['Photon task replies', services.photon && services.tasks],
+                ['Composio', false],
+              ].map(([label, on]) => (
+                <div className="activity" key={String(label)}>
+                  {label}
+                  <small>{on ? 'Configured' : 'Not connected'}</small>
+                </div>
+              ))}
+            <p className="muted">Configuration does not verify live delivery.</p>
+          </section>
+          <form
+            className="panel form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const data = new FormData(e.currentTarget);
+              void run(
+                () =>
+                  preferences({
+                    orgId,
+                    timezone,
+                    quietStart: Number(data.get('start')),
+                    quietEnd: Number(data.get('end')),
+                  }),
+                'Preferences saved',
+              );
+            }}
+          >
+            <h2>Notification hours</h2>
+            <p>
+              Save to enable assignment and reminder messages on your linked line. Quiet hours use {timezone}. Reply
+              STOP to unlink.
+            </p>
+            <div className="fields">
+              <label>
+                Quiet from (hour)
+                <input name="start" type="number" required min="0" max="23" defaultValue={member.quietStart ?? 22} />
+              </label>
+              <label>
+                Until (hour)
+                <input name="end" type="number" required min="0" max="23" defaultValue={member.quietEnd ?? 8} />
+              </label>
+            </div>
+            <button>Save notification hours</button>
+          </form>
+          <section className="panel">
             <h2>Team members</h2>
+            {member.role === 'owner' && (
+              <label>
+                Invitation role
+                <select value={inviteRole} onChange={(e) => setInviteRole(e.target.value as typeof inviteRole)}>
+                  <option value="employee">Employee</option>
+                  <option value="manager">Manager</option>
+                </select>
+              </label>
+            )}
             {roster?.map((r) => (
               <div className="activity" key={r.id}>
                 {r.name}
@@ -784,7 +1086,7 @@ function TeamView({
                     const t = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
                       b.toString(16).padStart(2, '0'),
                     ).join('');
-                    await invite({ ...args, token: t, role: 'employee' });
+                    await invite({ ...args, token: t, role: inviteRole });
                     const u = new URL(import.meta.env.BASE_URL, location.origin);
                     u.searchParams.set('invite', t);
                     setNotice('Invitation (expires in 24 hours): ' + u.toString());
@@ -796,7 +1098,7 @@ function TeamView({
                   })
                 }
               >
-                Create employee invite
+                Create {inviteRole} invite
               </button>
             )}
           </section>
@@ -810,6 +1112,7 @@ function TeamView({
                     policy({
                       ...args,
                       instructions,
+                      reminders,
                       employeeCreate,
                       employeeDelegate: delegation,
                       requireAssignmentApproval: requireApproval,
@@ -819,6 +1122,10 @@ function TeamView({
               }}
             >
               <h2>Team policy</h2>
+              <label className="check">
+                <input type="checkbox" checked={reminders} onChange={(e) => setReminders(e.target.checked)} />
+                Send one overdue reminder per assigned task
+              </label>
               <label className="check">
                 <input type="checkbox" checked={employeeCreate} onChange={(e) => setEmployeeCreate(e.target.checked)} />
                 Employees can create tasks
@@ -833,7 +1140,7 @@ function TeamView({
                   checked={requireApproval}
                   onChange={(e) => setRequireApproval(e.target.checked)}
                 />
-                Require approval for employee assignments
+                Require approval for employee assignments and AI drafts
               </label>
               <label>
                 Team AI instructions

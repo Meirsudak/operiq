@@ -15,6 +15,7 @@ export const reserveDraft = internalMutation({
     if (!isManager && !team.employeeCreate) throw new Error('Task creation denied');
     const now = Date.now();
     const quotas = [
+      { key: 'workspace:' + args.orgId, bucket: Math.floor(now / 86400000), max: 50 },
       { key: 'deployment', bucket: Math.floor(now / 86400000), max: 100 },
       { key: 'member:' + member.userId, bucket: Math.floor(now / 60000), max: 5 },
     ];
@@ -33,8 +34,8 @@ export const reserveDraft = internalMutation({
 });
 
 export const draftTask = action({
-  args: { ...scope, request: v.string() },
-  handler: async (ctx, { orgId, teamId, request }): Promise<TaskDraft> => {
+  args: { ...scope, timezone: v.optional(v.string()), request: v.string() },
+  handler: async (ctx, { orgId, teamId, request, timezone }): Promise<TaskDraft> => {
     if (!(await ctx.auth.getUserIdentity())) throw new Error('Sign in required');
     const text = requiredText(request, 2000);
     const provider = process.env.OPERIQ_AI_PROVIDER;
@@ -46,6 +47,99 @@ export const draftTask = action({
     const { instructions } = await ctx.runMutation(internal.assistant.reserveDraft, { orgId, teamId });
     // The model never gets database credentials, member IDs, or callable tools.
     // Its output is a draft only; tasks.create rechecks permissions on submission.
-    return await generateTaskDraft(config, text, instructions);
+    return await generateTaskDraft(
+      config,
+      text,
+      instructions +
+        '\nCurrent time: ' +
+        new Date().toISOString() +
+        ' Local timezone: ' +
+        (timezone ?? 'UTC').slice(0, 80),
+    );
+  },
+});
+
+import { query } from './_generated/server';
+import { requireMember } from './lib/authz';
+import { downloadVoice, transcribe, validateAudio } from './providers/voice';
+
+export const services = query({
+  args: { orgId: v.id('organizations') },
+  handler: async (ctx, { orgId }) => {
+    await requireMember(ctx, orgId);
+    const e = process.env;
+    return {
+      ai: !!(e.OPERIQ_AI_MODEL && e.OPERIQ_AI_API_KEY && ['openai', 'gemini'].includes(e.OPERIQ_AI_PROVIDER ?? '')),
+      voice: !!e.ASSEMBLYAI_API_KEY,
+      photon: !!(
+        e.PHOTON_PROJECT_ID &&
+        e.PHOTON_WEBHOOK_SECRET &&
+        e.PHOTON_API_KEY &&
+        e.PHOTON_TEST_SENDER &&
+        e.PHOTON_AGENT_HANDLE
+      ),
+      tasks: e.PHOTON_TASKS_ENABLED === 'true',
+    };
+  },
+});
+export const reserveVoice = internalMutation({
+  args: { ...scope, message: v.optional(v.id('messages')) },
+  handler: async (ctx, { orgId, teamId, message }): Promise<string | null> => {
+    const { member, team, isManager } = await teamAccess(ctx, orgId, teamId);
+    if (!isManager && !team.employeeCreate) throw new Error('Task creation denied');
+    let attachment = null;
+    if (message) {
+      const note = await ctx.db.get('messages', message);
+      const link = note?.link ? await ctx.db.get('channelLinks', note.link) : null;
+      if (
+        !note?.attachment ||
+        note.orgId !== orgId ||
+        note.memberId !== member._id ||
+        !link?.active ||
+        link.memberId !== member._id ||
+        link.generation !== note.generation ||
+        link.projectId !== process.env.PHOTON_PROJECT_ID
+      )
+        throw new Error('Voice note unavailable');
+      attachment = note.attachment;
+    }
+    const now = Date.now();
+    for (const [key, bucket, max] of [
+      ['audio', Math.floor(now / 86400000), 30],
+      ['audio:' + orgId, Math.floor(now / 86400000), 15],
+      ['audio:' + member.userId, Math.floor(now / 60000), 1],
+    ] as const) {
+      const row = await ctx.db
+        .query('aiRateLimits')
+        .withIndex('by_key', (q) => q.eq('key', key))
+        .unique();
+      const count = row?.bucket === bucket ? row.count : 0;
+      if (count >= max) throw new Error('Voice limit reached. Type the request instead.');
+      if (row) await ctx.db.patch('aiRateLimits', row._id, { bucket, count: count + 1 });
+      else await ctx.db.insert('aiRateLimits', { key, bucket, count: 1 });
+    }
+    return attachment;
+  },
+});
+export const voice = action({
+  args: { ...scope, input: v.union(v.object({ audio: v.bytes() }), v.object({ message: v.id('messages') })) },
+  handler: async (ctx, { orgId, teamId, input }): Promise<string> => {
+    const key = process.env.ASSEMBLYAI_API_KEY;
+    if (!key) throw new Error('Voice transcription is disabled');
+    if ('audio' in input) validateAudio(input.audio);
+    const attachment = await ctx.runMutation(internal.assistant.reserveVoice, {
+      orgId,
+      teamId,
+      message: 'message' in input ? input.message : undefined,
+    });
+    try {
+      const audio =
+        'audio' in input
+          ? input.audio
+          : await downloadVoice(process.env.PHOTON_PROJECT_ID!, attachment!, process.env.PHOTON_API_KEY ?? '');
+      return await transcribe(key, audio);
+    } catch {
+      throw new Error('Could not transcribe this voice note. Type your request or try a shorter recording.');
+    }
   },
 });
