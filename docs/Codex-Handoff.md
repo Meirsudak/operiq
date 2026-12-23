@@ -23,3 +23,9 @@ Keep secrets in backend settings. Never log credentials or real message contents
 Aim for a verified staging demo by Sunday, December 27, 2026 at 6 PM Eastern. The week 2 submission deadline in the build plan is 11:59 PM Pacific that Sunday. The owner handles submission.
 
 The Build Break welcome email lists $100 each in participant credits for Photon, Daytona and Anchor Browser. Daytona and Anchor Browser participant credits were redeemed and verified. Do not create duplicate accounts or redeem them again. Photon showed only the standard welcome grant at inspection. Treat its participant credit as unavailable until confirmed. Other partner prize credits are for winners. Use free plans where available, check existing accounts first, and keep redemption codes private. Do not add payment methods, incur charges, or start auto-renewing trials. The project does not require Daytona or Anchor Browser for the core demo.
+
+## December 23 staging checkpoint
+
+PRs #6 and #7 are deployed to staging at `4a8b966`. The public bundle, isolated backend target, hosted WorkOS sign-in form and unsigned webhook rejection were verified. Signed fixtures and simulated browser sessions passed locally. The updated implementation supports two allowed participants, quoted and coded replies, browser dictation, reviewed drafts, voice notes and scheduled reminders.
+
+Continue with [the staging acceptance walkthrough](Environments.md#staging-acceptance-walkthrough). Reuse the existing Photon key and webhook. Verify the two assigned handles and the operator switches before live delivery. The CLI login codes from this session expired. Do not assume browser or CLI access carries over to another computer. Two verified accounts and provider-backed checks remain outstanding.

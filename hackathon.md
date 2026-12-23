@@ -13,14 +13,14 @@
 - **Auth:** WorkOS
 - **AI models:** none
 - **Started:** 2026-12-22T08:05:42Z
-- **Last updated:** 2026-12-23T03:45:50Z
+- **Last updated:** 2026-12-23T03:49:14Z
 
 ## Partner evidence
 
 - **Convex:** workspace, teams, invitations, task assignment and approval state, scoped knowledge, audit events, realtime UI (`convex/schema.ts`, `convex/workspaces.ts`, `convex/tasks.ts`, `convex/knowledge.ts`, `src/App.tsx`)
 - **WorkOS:** AuthKit provider and JWT auth configuration; staging hosted sign-in redirect verified, completed sign-in pending (`src/main.tsx`, `src/ConvexProviderWithAuthKit.tsx`, `convex/auth.config.ts`)
 
-- **Photon:** signed ingress, one-time channel linking, private inbox, task replies and scheduled outbound messages; live credentials and delivery verification pending (`convex/http.ts`, `convex/messaging.ts`, `convex/providers/photon.ts`, `src/App.tsx`)
+- **Photon:** signed ingress, one-time channel linking, private inbox, task replies and scheduled outbound messages; staging rejected unsigned requests, signed delivery pending (`convex/http.ts`, `convex/messaging.ts`, `convex/providers/photon.ts`, `src/App.tsx`)
 - **AssemblyAI:** optional voice transcription with bounded polling, tested with simulated responses only (`convex/providers/voice.ts`, `convex/assistant.ts`, `src/Voice.tsx`)
 
 ## Log
@@ -60,3 +60,7 @@ Connected browser recordings and linked voice notes to reviewed drafts. Added pr
 ### 2026-12-23 - 42add3e
 
 GitHub Actions run 51240258634 passed validation, deployed the isolated staging backend and published the Pages client. Local tests used simulated provider responses. Two authenticated sessions, actual iMessage receipt, voice transcription and model inference still require live verification.
+
+### 2026-12-23 - 4a8b966
+
+Verified [staging deployment 51240824707](https://github.com/Meirsudak/operiq/actions/runs/51240824707) after adding quoted task replies and browser dictation (`convex/messaging.ts`, `src/Voice.tsx`). The published client matched the deployment artifact, reached the WorkOS staging sign-in form and used the isolated Convex backend. The webhook rejected unsigned requests with HTTP 401. Lint, build and 25 tests passed. Browser checks used simulated speech and dashboard sessions at 390 and 1280 pixels. Verified-user sessions, real signed iMessage delivery, AssemblyAI transcription and live model inference remain open.
