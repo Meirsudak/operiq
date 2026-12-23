@@ -5,8 +5,9 @@ import { internal } from '../_generated/api';
 export function allowed(sender?: string, recipient?: string) {
   const match = (a?: string, b?: string) => !!a?.trim() && a.trim().toLowerCase() === b?.trim().toLowerCase();
   return (
-    match(recipient, process.env.PHOTON_AGENT_HANDLE) &&
-    (match(sender, process.env.PHOTON_TEST_SENDER) || match(sender, process.env.PHOTON_SECOND_SENDER))
+    (match(sender, process.env.PHOTON_TEST_SENDER) && match(recipient, process.env.PHOTON_AGENT_HANDLE)) ||
+    (match(sender, process.env.PHOTON_SECOND_SENDER) &&
+      match(recipient, process.env.PHOTON_SECOND_AGENT_HANDLE || process.env.PHOTON_AGENT_HANDLE))
   );
 }
 export function quiet(member: Pick<Doc<'memberships'>, 'timezone' | 'quietStart' | 'quietEnd'>, now: number) {

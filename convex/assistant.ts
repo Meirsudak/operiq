@@ -81,6 +81,7 @@ export const services = query({
       ),
       second:
         !!e.PHOTON_SECOND_SENDER?.trim() &&
+        !!(e.PHOTON_SECOND_AGENT_HANDLE || e.PHOTON_AGENT_HANDLE)?.trim() &&
         e.PHOTON_SECOND_SENDER.trim().toLowerCase() !== e.PHOTON_TEST_SENDER?.trim().toLowerCase(),
       acknowledgement: e.PHOTON_AUTO_REPLY_ENABLED === 'true',
       tasks: e.PHOTON_TASKS_ENABLED === 'true',
