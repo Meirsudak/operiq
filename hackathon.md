@@ -8,20 +8,22 @@
 - **Frontend:** Other
 - **Convex deployment:** https://animated-grasshopper-883.convex.cloud
 - **Components:** none
-- **Partner stack:** convex, workos, photon, assemblyai
+- **Partner stack:** convex, workos, photon, composio, assemblyai, sentry
 - **Convex features:** schema, indexes, queries, mutations, realtime queries, actions, HTTP actions, scheduled functions
 - **Auth:** WorkOS
 - **AI models:** none
 - **Started:** 2026-12-22T08:05:42Z
-- **Last updated:** 2026-12-23T03:49:14Z
+- **Last updated:** 2026-12-23T11:15:36Z
 
 ## Partner evidence
 
 - **Convex:** workspace, teams, invitations, task assignment and approval state, scoped knowledge, audit events, realtime UI (`convex/schema.ts`, `convex/workspaces.ts`, `convex/tasks.ts`, `convex/knowledge.ts`, `src/App.tsx`)
-- **WorkOS:** AuthKit provider and JWT auth configuration; staging hosted sign-in redirect verified, completed sign-in pending (`src/main.tsx`, `src/ConvexProviderWithAuthKit.tsx`, `convex/auth.config.ts`)
+- **WorkOS:** AuthKit provider and JWT auth configuration; existing staging session verified, fresh two-user sign-in pending (`src/main.tsx`, `src/ConvexProviderWithAuthKit.tsx`, `convex/auth.config.ts`)
 
-- **Photon:** signed ingress, one-time channel linking, private inbox, task replies and scheduled outbound messages; staging rejected unsigned requests, signed delivery pending (`convex/http.ts`, `convex/messaging.ts`, `convex/providers/photon.ts`, `src/App.tsx`)
+- **Photon:** signed ingress, one-time channel linking, private inbox, task replies and scheduled outbound messages; signed ping verified, device delivery pending (`convex/http.ts`, `convex/messaging.ts`, `convex/providers/photon.ts`, `src/App.tsx`)
+- **Composio:** optional per-member Google Calendar free/busy lookup, simulated tests only (`convex/providers/composio.ts`, `convex/integrations.ts`, `src/Connections.tsx`)
 - **AssemblyAI:** optional voice transcription with bounded polling, tested with simulated responses only (`convex/providers/voice.ts`, `convex/assistant.ts`, `src/Voice.tsx`)
+- **Sentry:** optional staging error reports with fixed categories, simulated ingestion only (`convex/providers/sentry.ts`, `convex/integrations.ts`)
 
 ## Log
 
@@ -64,3 +66,7 @@ GitHub Actions run 51240258634 passed validation, deployed the isolated staging 
 ### 2026-12-23 - 4a8b966
 
 Verified [staging deployment 51240824707](https://github.com/Meirsudak/operiq/actions/runs/51240824707) after adding quoted task replies and browser dictation (`convex/messaging.ts`, `src/Voice.tsx`). The published client matched the deployment artifact, reached the WorkOS staging sign-in form and used the isolated Convex backend. The webhook rejected unsigned requests with HTTP 401. Lint, build and 25 tests passed. Browser checks used simulated speech and dashboard sessions at 390 and 1280 pixels. Verified-user sessions, real signed iMessage delivery, AssemblyAI transcription and live model inference remain open.
+
+### 2026-12-23 - 136151f
+
+Added private Calendar authorization, availability checks and disconnect through Composio, plus staging-only Sentry reporting. Local lint, the staging-path build and 32 tests passed. The account operator verified task transitions and persistence in one live session and a signed Photon ping. The two-user device flow, Calendar authorization, Sentry ingestion, model inference and transcription still need live tests.
