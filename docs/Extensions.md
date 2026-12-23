@@ -6,15 +6,15 @@ Operiq separates application policy from provider integrations. Contributors sho
 
 `convex/providers/messaging.ts` defines a server-side outbound text transport interface. `photon.ts` implements it; `convex/messaging.ts` checks the active account link and membership, schedules delivery, and records the outcome. Tests exercise the adapter with fake responses, without a Photon account.
 
-Photon remains the only implemented provider. Inbound verification and channel linking are currently Photon-specific; a full multi-provider registry and generalized provider-aware database identifiers are future work. A new channel must not be enabled until its signed ingress, identity/linking, deduplication and authorization are tested.
+Photon remains the only implemented messaging provider. Inbound verification and channel linking are currently Photon-specific; a full multi-provider registry and generalized provider-aware database identifiers are future work. A new channel must not be enabled until its signed ingress, identity/linking, deduplication and authorization are tested.
 
-## Planned extension points
+## Extension points
 
 | Area | Architecture | Status |
 |---|---|---|
 | AI models | Provider-independent task draft; OpenAI and Gemini adapters; server-side credentials; existing authorized task mutation | Draft-only slice implemented, live calls pending |
 | Transcription | AssemblyAI upload and bounded polling | Optional, live calls pending |
-| External tools | Company and personal account connections, scoped tool permissions, Composio adapter | Planned |
+| External tools | Personal Google Calendar free/busy via Composio | Implemented, live OAuth pending |
 | Automations | Validated triggers and actions, scoped to teams or employees | Planned |
 | Messaging | Outbound text contract | Photon only; inbound not generalized |
 

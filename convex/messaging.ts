@@ -1,3 +1,4 @@
+import { reportFailure } from './providers/sentry';
 import { allowed, notify, quiet } from './lib/notifications';
 import { route } from './tasks';
 import { eligible, requiredText } from './lib/authz';
@@ -294,6 +295,7 @@ export const deliver = internalAction({
       ok: result.ok,
       providerId: result.ok ? result.providerId : undefined,
     });
+    if (!result.ok) await reportFailure('photon');
   },
 });
 export const preferences = mutation({

@@ -1,3 +1,4 @@
+import { Connections } from './Connections';
 import { Voice, Dictation } from './Voice';
 import { Discussion } from './Discussion';
 import { useEffect, useState } from 'react';
@@ -1030,7 +1031,6 @@ function TeamView({
                 ['Second Photon participant', services.photon && services.second],
                 ['Photon link confirmations', services.photon && services.acknowledgement],
                 ['Photon task replies', services.photon && services.tasks],
-                ['Composio', false],
               ].map(([label, on]) => (
                 <div className="activity" key={String(label)}>
                   {label}
@@ -1038,6 +1038,7 @@ function TeamView({
                 </div>
               ))}
             <p className="muted">Configuration does not verify live delivery.</p>
+            <Connections orgId={orgId} />
           </section>
           <form
             className="panel form"

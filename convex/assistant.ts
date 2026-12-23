@@ -1,3 +1,4 @@
+import { reportFailure } from './providers/sentry';
 import { v } from 'convex/values';
 import { action, internalMutation } from './_generated/server';
 import { internal } from './_generated/api';
@@ -47,15 +48,20 @@ export const draftTask = action({
     const { instructions } = await ctx.runMutation(internal.assistant.reserveDraft, { orgId, teamId });
     // The model never gets database credentials, member IDs, or callable tools.
     // Its output is a draft only; tasks.create rechecks permissions on submission.
-    return await generateTaskDraft(
-      config,
-      text,
-      instructions +
-        '\nCurrent time: ' +
-        new Date().toISOString() +
-        ' Local timezone: ' +
-        (timezone ?? 'UTC').slice(0, 80),
-    );
+    try {
+      return await generateTaskDraft(
+        config,
+        text,
+        instructions +
+          '\nCurrent time: ' +
+          new Date().toISOString() +
+          ' Local timezone: ' +
+          (timezone ?? 'UTC').slice(0, 80),
+      );
+    } catch {
+      await reportFailure('draft');
+      throw new Error('Drafting failed. Review your request and try again.');
+    }
   },
 });
 
@@ -147,6 +153,7 @@ export const voice = action({
           : await downloadVoice(process.env.PHOTON_PROJECT_ID!, attachment!, process.env.PHOTON_API_KEY ?? '');
       return await transcribe(key, audio);
     } catch {
+      await reportFailure('voice');
       throw new Error('Could not transcribe this voice note. Type your request or try a shorter recording.');
     }
   },
