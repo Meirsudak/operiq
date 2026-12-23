@@ -2,11 +2,11 @@
 
 Use three isolated environments, a single GitHub repository, and explicit promotion. The Convex development, staging and production deployments have been provisioned; GitHub staging and production environments have branch restrictions and production requires owner approval. WorkOS clients are isolated across all three environments; development and staging callback settings are configured. Staging is deployed, and the landing page and WorkOS-hosted sign-in redirect are verified; a completed sign-in and two-user smoke test remain pending. Independent installations should create equivalent environments under their own accounts.
 
-| Environment | Git | Convex | Data/credentials |
-|---|---|---|---|
-| Development | feature/* | developer-local or personal dev deployment of operiq | synthetic data; dev-only keys |
-| Staging | staging | separate Convex project operiq-staging, its own persistent deployment | synthetic testers, separate WorkOS instance and Photon channel; staging-scoped keys |
-| Production | main | separate Convex project operiq, production deployment | production-only accounts and secrets |
+| Environment | Git       | Convex                                                                | Data/credentials                                                                    |
+| ----------- | --------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Development | feature/* | developer-local or personal dev deployment of operiq                  | synthetic data; dev-only keys                                                       |
+| Staging     | staging   | separate Convex project operiq-staging, its own persistent deployment | synthetic testers, separate WorkOS instance and Photon channel; staging-scoped keys |
+| Production  | main      | separate Convex project operiq, production deployment                 | production-only accounts and secrets                                                |
 
 Use separate frontend hosting targets with their own VITE_CONVEX_URL and WorkOS/AuthKit public client config, and separate webhook URLs. Do not share deploy keys or OAuth accounts across environments; use distinct provider projects where possible. Do not copy production data into staging. Never store API/deploy keys in Git, public logs or VITE_ variables. Use GitHub Environment secrets and required reviewers on production when supported by repo/plan. Protect staging and main with pull requests and passing checks. Changes flow feature branch → staging PR → staging validation → main PR → manually approved production deploy. Never deploy automatically on a pull request. Do not reuse development Convex deployment targeting variables on release runners. The staging workflow validates, builds, checks the expected target URL, deploys the staging backend and publishes a GitHub Pages open-source preview. Production has no deployment workflow enabled until its separate frontend host and approval process are ready.
 
@@ -16,7 +16,7 @@ Reference: https://docs.convex.dev/production/overview and https://docs.convex.d
 
 ## Photon development setup
 
-Configure `PHOTON_API_KEY`, `PHOTON_PROJECT_ID`, and `PHOTON_WEBHOOK_SECRET` as backend deployment environment variables, not frontend variables. In the project's Photon dashboard, add a signed webhook destination pointing at the development or staging deployment's HTTP origin plus `/webhooks/photon`, subscribe to `message.received` on the documented 2026-07-01 preview API version. Use its own signing secret per environment. Generate a LINK code from the signed-in Inbox, then send it from the intended opted-in direct chat. A successful link queues an acknowledgement. Send a regular text and confirm it appears in the private Inbox; replying STOP disables the link. This is an initial transport slice, not yet AI, voice transcription, or live delivery-tested. Do not use a production line for development testing.
+Configure `PHOTON_API_KEY`, `PHOTON_PROJECT_ID`, and `PHOTON_WEBHOOK_SECRET` as backend deployment environment variables, not frontend variables. In the project's Photon dashboard, add a signed webhook destination pointing at the development or staging deployment's HTTP origin plus `/webhooks/photon`, subscribe to `message.received` on the documented 2026-07-01 preview API version. Use its own signing secret per environment. For the shared iMessage staging test, the person must assign their own sender in the Photon dashboard. Set backend `PHOTON_TEST_SENDER` to that assigned sender handle and `PHOTON_AGENT_HANDLE` to the assigned Photon number. Both are required for inbound acceptance; other channels and senders are ignored. Set `PHOTON_AUTO_REPLY_ENABLED=true` only after approval for the fixed link acknowledgement. Generate a LINK code from the signed-in Inbox, then send it from the intended opted-in direct chat. A successful link queues an acknowledgement. Send a regular text and confirm it appears in the private Inbox; replying STOP disables the link. This is an initial transport slice, not yet AI, voice transcription, or live delivery-tested. Do not use a production line for development testing.
 
 ## Staging preview
 
@@ -36,3 +36,7 @@ codex mcp login workos
 ```
 
 Authenticate to your own WorkOS account and choose the correct environment. See https://workos.com/docs/mcp. The maintainer's current ChatGPT WorkOS connector is authenticated; the managed local Codex config directory is read-only, so the command-line registration has not been persisted here. No OAuth tokens are stored in this repository.
+
+### Staging browser sessions
+
+The hosted sandbox preview sets AuthKit devMode only when VITE_APP_ENV is Staging. This avoids cross-site cookie blocking but stores the sandbox refresh token in browser localStorage. GitHub Pages shares an origin across project sites, so use only test accounts and synthetic data here. Do not enable this flag for production. Production requires a dedicated application origin and a secure WorkOS session setup.

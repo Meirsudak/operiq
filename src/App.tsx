@@ -57,6 +57,9 @@ export default function App() {
           <div className="entrycard">
             <h1>Your business, in sync.</h1>
             <p>Organize tasks, coordinate teams and stay on top of every moving part.</p>
+            {import.meta.env.VITE_APP_ENV === 'Staging' && (
+              <p className="muted">Staging preview. Use test data only.</p>
+            )}
             <button className="primary" onClick={() => void signIn()}>
               Sign in to Operiq
             </button>
@@ -782,7 +785,7 @@ function TeamView({
                       b.toString(16).padStart(2, '0'),
                     ).join('');
                     await invite({ ...args, token: t, role: 'employee' });
-                    const u = new URL(location.origin);
+                    const u = new URL(import.meta.env.BASE_URL, location.origin);
                     u.searchParams.set('invite', t);
                     setNotice('Invitation (expires in 24 hours): ' + u.toString());
                     try {
