@@ -6,6 +6,7 @@ export interface TextDelivery {
   senderId: string;
   body: string;
   idempotencyKey: string;
+  parentMessageId?: string;
 }
 
 export type DeliveryResult = { ok: true; providerId?: string } | { ok: false };
