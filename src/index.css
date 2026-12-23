@@ -534,3 +534,49 @@ textarea {
     grid-template-columns: 1fr;
   }
 }
+summary {
+  cursor: pointer;
+  color: #13685d;
+  font-size: 13px;
+  padding: 8px 0;
+}
+audio {
+  max-width: 100%;
+}
+.panel,
+.task-title,
+.knowledge,
+.notice,
+.error {
+  overflow-wrap: anywhere;
+}
+.knowledge button {
+  display: block;
+  margin-top: 10px;
+}
+.task:has(details[open]) {
+  flex-wrap: wrap;
+}
+.task-title:has(details[open]) {
+  flex-basis: 90%;
+}
+.knowledge p {
+  white-space: pre-wrap;
+}
+.fields > * {
+  min-width: 0;
+}
+@media (max-width: 800px) {
+  .actions button {
+    min-height: 40px;
+  }
+  .panel {
+    min-width: 0;
+  }
+  .task-title {
+    flex-basis: 85%;
+  }
+  .activity {
+    flex-wrap: wrap;
+  }
+}

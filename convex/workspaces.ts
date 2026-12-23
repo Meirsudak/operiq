@@ -85,6 +85,7 @@ export const addTeam = mutation({
       requireAssignmentApproval: true,
       instructions: '',
     });
+    await ctx.db.insert('teamMembers', { orgId, teamId, memberId: m._id, role: 'manager' });
     await audit(ctx, m, 'team.created', teamId);
     return teamId;
   },
@@ -112,6 +113,7 @@ export const setPolicy = mutation({
   args: {
     orgId: v.id('organizations'),
     teamId: v.id('teams'),
+    reminders: v.optional(v.boolean()),
     employeeCreate: v.boolean(),
     employeeDelegate: v.boolean(),
     requireAssignmentApproval: v.boolean(),
@@ -123,6 +125,7 @@ export const setPolicy = mutation({
     // Only owner may change delegation/approval ceilings; team managers may edit instructions.
     if (member.role !== 'owner') throw new Error('Owner required to change policy');
     await ctx.db.patch('teams', args.teamId, {
+      reminders: args.reminders,
       employeeCreate: args.employeeCreate,
       employeeDelegate: args.employeeDelegate,
       requireAssignmentApproval: args.requireAssignmentApproval,

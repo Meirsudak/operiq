@@ -8,19 +8,20 @@
 - **Frontend:** Other
 - **Convex deployment:** https://animated-grasshopper-883.convex.cloud
 - **Components:** none
-- **Partner stack:** convex, workos, photon
+- **Partner stack:** convex, workos, photon, assemblyai
 - **Convex features:** schema, indexes, queries, mutations, realtime queries, actions, HTTP actions, scheduled functions
 - **Auth:** WorkOS
 - **AI models:** none
 - **Started:** 2026-12-22T08:05:42Z
-- **Last updated:** 2026-12-22T22:13:27Z
+- **Last updated:** 2026-12-23T03:42:01Z
 
 ## Partner evidence
 
 - **Convex:** workspace, teams, invitations, task assignment and approval state, scoped knowledge, audit events, realtime UI (`convex/schema.ts`, `convex/workspaces.ts`, `convex/tasks.ts`, `convex/knowledge.ts`, `src/App.tsx`)
 - **WorkOS:** AuthKit provider and JWT auth configuration; staging hosted sign-in redirect verified, completed sign-in pending (`src/main.tsx`, `src/ConvexProviderWithAuthKit.tsx`, `convex/auth.config.ts`)
 
-- **Photon:** signed ingress, one-time channel linking, private text inbox and queued acknowledgement; live credentials and delivery verification pending (`convex/http.ts`, `convex/messaging.ts`, `convex/providers/photon.ts`, `src/App.tsx`)
+- **Photon:** signed ingress, one-time channel linking, private inbox, task replies and scheduled outbound messages; live credentials and delivery verification pending (`convex/http.ts`, `convex/messaging.ts`, `convex/providers/photon.ts`, `src/App.tsx`)
+- **AssemblyAI:** optional voice transcription with bounded polling, tested with simulated responses only (`convex/providers/voice.ts`, `convex/assistant.ts`, `src/Voice.tsx`)
 
 ## Log
 
@@ -43,3 +44,15 @@ Configured independent development, staging and production identity environments
 ### 2026-12-22 - f62987d
 
 Added an optional AI task-draft action with OpenAI and Gemini adapters, transactional request caps, team authorization and explicit human review before the existing task creation mutation. Model output cannot invoke tools or write tasks directly. Local lint, build and all fifteen tests pass, including invalid output, tenant rejection and rate limiting. No model credentials or identifier configured, no live inference verified; this feature is on a separate feature branch.
+
+### 2026-12-23 - 7bcd5ab
+
+Corrected invitation URLs to respect the frontend deployment base path (including GitHub Pages). Local lint, all fifteen tests and a build using the staging base path pass. End-to-end invite redemption remains to be verified.
+
+### 2026-12-23 - 92d7574
+
+Hardened the Photon 2.0 signed webhook for the staging iMessage test with explicit sender and recipient allowlists, human-only direct text handling, an opt-in reply switch, and a message-specific idempotency key. Local lint, build and sixteen automated tests pass. No live credentials or delivery verified yet.
+
+### 2026-12-23 - 32ed6c6
+
+Connected browser recordings and linked voice notes to reviewed drafts. Added private task replies, scheduled reminders, comments and knowledge review (`convex/tasks.ts`, `convex/messaging.ts`, `convex/knowledge.ts`, `src/App.tsx`). Local lint, build and 25 tests passed. The browser checks used simulated sessions. Live two-person delivery, transcription and model inference still need verification.

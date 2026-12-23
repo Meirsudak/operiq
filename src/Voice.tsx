@@ -1,0 +1,108 @@
+import { useState, useEffect, useRef } from 'react';
+import { useAction } from 'convex/react';
+import { api } from '../convex/_generated/api';
+import type { Id } from '../convex/_generated/dataModel';
+export function Voice({
+  scope,
+  onText,
+}: {
+  scope: { orgId: Id<'organizations'>; teamId: Id<'teams'> };
+  onText: (text: string) => void;
+}) {
+  const recorder = useRef<MediaRecorder | null>(null);
+  const [clip, setClip] = useState<Blob>();
+  const [phase, setPhase] = useState('idle');
+  const [error, setError] = useState('');
+  const player = useRef<HTMLAudioElement>(null);
+  const voice = useAction(api.assistant.voice);
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      recorder.current?.stream.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+  useEffect(() => {
+    if (clip) {
+      const u = URL.createObjectURL(clip);
+      if (player.current) player.current.src = u;
+      return () => URL.revokeObjectURL(u);
+    }
+  }, [clip]);
+  async function start() {
+    setError('');
+    setPhase('requesting');
+    let stream: MediaStream | undefined;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!active.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      const r = new MediaRecorder(stream, { audioBitsPerSecond: 64000 });
+      recorder.current = r;
+      const chunks: Blob[] = [];
+      r.ondataavailable = (e) => chunks.push(e.data);
+      const timer = setTimeout(() => {
+        if (r.state === 'recording') r.stop();
+      }, 60000);
+      r.onstop = () => {
+        clearTimeout(timer);
+        r.stream.getTracks().forEach((t) => t.stop());
+        const audio = new Blob(chunks, { type: r.mimeType });
+        if (audio.size && audio.size <= 900000) setClip(audio);
+        else setError('Try a shorter recording.');
+        setPhase('idle');
+      };
+      r.start();
+      setPhase('recording');
+    } catch {
+      stream?.getTracks().forEach((t) => t.stop());
+      setError('Microphone unavailable. Type your request instead.');
+      setPhase('idle');
+    }
+  }
+  async function send() {
+    if (!clip) return;
+    setPhase('sending');
+    setError('');
+    try {
+      onText(await voice({ ...scope, input: { audio: await clip.arrayBuffer() } }));
+      setClip(undefined);
+    } catch {
+      setError('Transcription failed. Try again later or type your request.');
+    } finally {
+      setPhase('idle');
+    }
+  }
+  return (
+    <div>
+      <p className="muted">
+        Record up to 60 seconds. Transcribe sends your recording to AssemblyAI and replaces the request above.
+      </p>
+      {clip ? (
+        <>
+          <audio controls ref={player} />
+          <div className="actions">
+            <button type="button" disabled={phase !== 'idle'} onClick={() => void send()}>
+              {phase === 'sending' ? 'Transcribing…' : 'Transcribe'}
+            </button>
+            <button type="button" disabled={phase !== 'idle'} onClick={() => setClip(undefined)}>
+              Discard
+            </button>
+          </div>
+        </>
+      ) : (
+        <button
+          type="button"
+          disabled={phase === 'requesting'}
+          onClick={() => (phase === 'recording' ? recorder.current?.stop() : void start())}
+        >
+          {phase === 'recording' ? 'Stop recording' : 'Record voice note'}
+        </button>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}

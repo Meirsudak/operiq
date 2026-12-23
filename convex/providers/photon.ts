@@ -9,6 +9,8 @@ export function photonTransport(config: { apiKey: string; projectId: string }): 
           'https://api.photon.codes/v1/projects/' + encodeURIComponent(config.projectId) + '/messages',
           {
             method: 'POST',
+            redirect: 'error',
+            signal: AbortSignal.timeout(20000),
             headers: {
               'Authorization': 'Bearer ' + config.apiKey,
               'Content-Type': 'application/json',

@@ -225,3 +225,222 @@ it('drops signed Photon messages from unapproved senders and agents before inges
     vi.unstubAllEnvs();
   }
 });
+
+import { quiet } from '../convex/lib/notifications';
+import { validateAudio, transcribe } from '../convex/providers/voice';
+import { afterEach } from 'vitest';
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+it('routes precise private replies and denies guesses from another member', async () => {
+  const f = await fixture();
+  const { orgId, teamId } = f;
+  await f.owner.mutation(api.tasks.create, { ...f.args, mode: 'confirm', assigneeId: f.emp });
+  const [task] = await f.employee.query(api.tasks.list, { orgId, teamId });
+  const status = async () => (await f.owner.query(api.tasks.list, { orgId, teamId }))[0].status;
+  await f.employee.mutation(api.messaging.write, { orgId, text: 'accept' });
+  await f.second.mutation(api.messaging.write, { orgId, text: 'ACCEPT #' + task.code });
+  expect(await status()).toBe('offered');
+  await f.employee.mutation(api.messaging.write, { orgId, text: 'accept #' + task.code });
+  await f.second.mutation(api.messaging.write, { orgId, text: 'done #' + task.code });
+  expect(await status()).toBe('assigned');
+  await f.employee.mutation(api.messaging.write, { orgId, text: 'done #' + task.code });
+  expect(await status()).toBe('completed');
+  expect((await f.owner.query(api.tasks.activity, { orgId })).map((a) => a.action)).toContain('task.completed');
+  await expect(f.second.query(api.tasks.discussion, { taskId: task._id })).rejects.toThrow();
+});
+it('does not let a declined offer become a completed assignment', async () => {
+  const f = await fixture();
+  const taskId = await f.owner.mutation(api.tasks.create, { ...f.args, mode: 'confirm', assigneeId: f.emp });
+  await f.employee.mutation(api.tasks.respond, { taskId, accept: false });
+  await expect(f.employee.mutation(api.tasks.progress, { taskId, status: 'completed' })).rejects.toThrow();
+});
+it('rechecks delegation before approving and does not notify early', async () => {
+  const f = await fixture(),
+    { orgId, teamId } = f;
+  const policy = {
+    orgId,
+    teamId,
+    employeeCreate: true,
+    employeeDelegate: true,
+    requireAssignmentApproval: true,
+    instructions: '',
+  };
+  await f.owner.mutation(api.workspaces.setPolicy, policy);
+  await f.employee.mutation(api.tasks.create, { ...f.args, mode: 'confirm', assigneeId: f.sec });
+  expect(await f.second.query(api.messaging.history, { orgId })).toHaveLength(0);
+  const [a] = await f.owner.query(api.tasks.approvals, { orgId, teamId });
+  await f.owner.mutation(api.workspaces.setPolicy, { ...policy, employeeDelegate: false });
+  await expect(f.owner.mutation(api.tasks.resolve, { approvalId: a._id, approve: true })).rejects.toThrow('authorized');
+});
+it('checks timezone boundaries on both sides of daylight saving', () => {
+  for (const date of ['2026-07-01', '2026-12-01']) {
+    const utc = date.includes('-07-') ? 12 : 13;
+    expect(quiet({ timezone: 'America/New_York' }, Date.parse(date + 'T' + utc + ':00:00Z') - 1)).toBe(true);
+    expect(quiet({ timezone: 'America/New_York' }, Date.parse(date + 'T' + utc + ':00:00Z'))).toBe(false);
+  }
+});
+it('schedules only one overdue reminder and skips completed tasks', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-22T15:00:00Z'));
+  const f = await fixture(),
+    { orgId } = f;
+  const input = { ...f.args, mode: 'mandatory' as const, assigneeId: f.emp, dueAt: Date.now() + 1000 };
+  const taskId = await f.owner.mutation(api.tasks.create, input);
+  const done = await f.owner.mutation(api.tasks.create, input);
+  await f.employee.mutation(api.tasks.progress, { taskId: done, status: 'completed' });
+  await vi.advanceTimersByTimeAsync(1100);
+  await f.owner.finishInProgressScheduledFunctions();
+  const count = async () =>
+    (await f.employee.query(api.messaging.history, { orgId })).filter((x) => x.body.startsWith('Overdue')).length;
+  expect(await count()).toBe(1);
+  await f.owner.mutation(internal.tasks.remind, { taskId });
+  expect(await count()).toBe(1);
+});
+it('isolates personal documents and requires review of employee proposals', async () => {
+  const f = await fixture();
+  const scope = { orgId: f.orgId, teamId: f.teamId };
+  const draft = { ...scope, title: 'Checklist', body: 'Sort boxes', scope: 'team' as const };
+  const id = await f.employee.mutation(api.knowledge.create, draft);
+  await f.owner.mutation(api.knowledge.create, { ...draft, scope: 'individual', memberId: f.emp });
+  expect(await f.second.query(api.knowledge.list, scope)).toHaveLength(0);
+  await expect(f.employee.mutation(api.knowledge.review, { id, approve: true })).rejects.toThrow();
+  await f.owner.mutation(api.knowledge.review, { id, approve: true });
+  expect(await f.second.query(api.knowledge.list, scope)).toHaveLength(1);
+  expect(await f.employee.query(api.knowledge.list, scope)).toHaveLength(2);
+});
+it('bounds voice, protects drafts and exercises the full provider path with synthetic responses', async () => {
+  const f = await fixture(),
+    scope = { orgId: f.orgId, teamId: f.teamId };
+  expect(() => validateAudio(new ArrayBuffer(900001))).toThrow();
+  expect(() => validateAudio(new ArrayBuffer(16))).toThrow();
+  const audio = new TextEncoder().encode('RIFF0000WAVEtest').buffer;
+  const mock = vi.fn();
+  for (const r of [
+    { upload_url: 'https://cdn.assemblyai.com/upload' },
+    { id: 'test' },
+    { status: 'completed', text: 'Ask Employee to pack' },
+    {
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              title: 'Pack',
+              details: 'Boxes',
+              mode: 'confirm',
+              recipient: 'Employee',
+              action: 'execute',
+              due: '2026-12-26T13:00',
+            }),
+          },
+        },
+      ],
+    },
+  ])
+    mock.mockResolvedValueOnce(Response.json(r));
+  vi.stubGlobal('fetch', mock);
+  vi.stubEnv('ASSEMBLYAI_API_KEY', 'stub');
+  vi.stubEnv('OPERIQ_AI_PROVIDER', 'openai');
+  vi.stubEnv('OPERIQ_AI_MODEL', 'stub');
+  vi.stubEnv('OPERIQ_AI_API_KEY', 'stub');
+  const input = { audio };
+  await expect(f.other.action(api.assistant.voice, { ...scope, input })).rejects.toThrow();
+  expect(mock).not.toHaveBeenCalled();
+  const request = await f.owner.action(api.assistant.voice, { ...scope, input });
+  const result = await f.owner.action(api.assistant.draftTask, { ...scope, request });
+  expect(result).toEqual({
+    title: 'Pack',
+    details: 'Boxes',
+    mode: 'confirm',
+    recipient: 'Employee',
+    due: '2026-12-26T13:00',
+  });
+  expect(await f.owner.query(api.tasks.list, scope)).toEqual([]);
+  await expect(f.owner.action(api.assistant.voice, { ...scope, input })).rejects.toThrow('limit');
+  mock.mockResolvedValueOnce(new Response('sensitive', { status: 500 }));
+  await expect(transcribe('stub', audio)).rejects.toThrow('Transcription unavailable');
+});
+
+it('routes signed Photon replies exactly once, isolates voice notes and honors STOP before dispatch', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-22T14:00:00Z'));
+  const f = await fixture(),
+    { orgId, teamId } = f;
+  const secret = 'whsec_' + btoa('synthetic webhook fixture');
+  vi.stubEnv('PHOTON_WEBHOOK_SECRET', secret);
+  vi.stubEnv('PHOTON_TASKS_ENABLED', 'true');
+  vi.stubEnv('PHOTON_PROJECT_ID', 'demo');
+  vi.stubEnv('PHOTON_API_KEY', 'stub');
+  vi.stubEnv('PHOTON_SECOND_SENDER', 'test-human');
+  vi.stubEnv('PHOTON_AGENT_HANDLE', 'test-agent');
+  const fetchMock = vi.fn().mockImplementation(async () => Response.json({ id: 'mock' }));
+  vi.stubGlobal('fetch', fetchMock);
+  const post = async (id: string, text: string) => {
+    const now = new Date(),
+      delivery = 'event-' + id;
+    const object = {
+      id,
+      projectId: 'demo',
+      status: 'received',
+      platform: 'imessage',
+      space: { id: 'space', projectId: 'demo', platform: 'imessage', kind: 'direct' },
+      sentBy: { id: 'person', kind: 'human', platform: 'imessage', handle: 'test-human' },
+      receivedBy: { id: 'device', kind: 'agent', platform: 'imessage', handle: 'test-agent' },
+      content:
+        text === 'voice'
+          ? { type: 'voice', attachmentId: 'pho_att_' + '0'.repeat(26) }
+          : { type: 'text', text, format: 'plain' },
+    };
+    const body = JSON.stringify({ id: delivery, type: 'message.received', apiVersion: '2026-07-01', data: { object } });
+    const response = await f.owner.fetch('/webhooks/photon', {
+      method: 'POST',
+      body,
+      headers: {
+        'webhook-id': delivery,
+        'webhook-timestamp': String(Math.floor(now.getTime() / 1000)),
+        'webhook-signature': new Webhook(secret).sign(delivery, now, body),
+      },
+    });
+    expect(response.status).toBe(204);
+  };
+  const token = 'ab'.repeat(32);
+  await f.employee.mutation(api.messaging.preferences, { orgId, timezone: 'UTC', quietStart: 22, quietEnd: 7 });
+  await f.employee.mutation(api.messaging.requestLink, { orgId, token });
+  await post('link', 'LINK ' + token);
+  await post('audio', 'voice');
+  const [note] = await f.employee.query(api.messaging.history, { orgId });
+  expect(note.voice).toBe(true);
+  await expect(
+    f.second.mutation(internal.assistant.reserveVoice, { orgId, teamId, message: note._id }),
+  ).rejects.toThrow();
+  await f.owner.mutation(api.tasks.create, { ...f.args, mode: 'confirm', assigneeId: f.emp });
+  await vi.advanceTimersByTimeAsync(1);
+  await f.owner.finishInProgressScheduledFunctions();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const [task] = await f.employee.query(api.tasks.list, { orgId, teamId });
+  await post('accepted', 'ACCEPT #' + task.code);
+  await post('accepted', 'ACCEPT #' + task.code);
+  await post('done', 'DONE #' + task.code);
+  expect((await f.owner.query(api.tasks.list, { orgId, teamId }))[0].status).toBe('completed');
+  expect(
+    (await f.employee.query(api.messaging.history, { orgId })).filter((x) => x.body.startsWith('Updated')),
+  ).toHaveLength(2);
+  await post('optout', 'STOP');
+  await vi.advanceTimersByTimeAsync(2);
+  await f.owner.finishInProgressScheduledFunctions();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  await expect(
+    f.employee.mutation(internal.assistant.reserveVoice, { orgId, teamId, message: note._id }),
+  ).rejects.toThrow();
+});
+it('holds manager AI drafts for an exact approval under the team default', async () => {
+  const f = await fixture(),
+    { orgId, teamId } = f;
+  await f.owner.mutation(api.tasks.create, { ...f.args, mode: 'confirm', source: 'draft', assigneeId: f.emp });
+  const [a] = await f.owner.query(api.tasks.approvals, { orgId, teamId });
+  expect(await f.employee.query(api.messaging.history, { orgId })).toHaveLength(0);
+  await f.owner.mutation(api.tasks.resolve, { approvalId: a._id, approve: true });
+  expect(await f.employee.query(api.messaging.history, { orgId })).toHaveLength(1);
+});
