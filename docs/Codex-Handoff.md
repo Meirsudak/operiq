@@ -1,25 +1,32 @@
-# Operiq development handoff
+# Operiq • Build Break execution record
 
-Work on feature/codex-handoff. Read AGENTS.md, docs/Operiq-PRD.md, docs/Operiq-Architecture.md, docs/Environments.md and docs/Operiq-Sunday-Build-Plan.md. Continue the existing app. The goal for December 27 is a working manager-to-employee task flow.
+Updated December 23, 2026. This replaces earlier status notes. Refresh this file from feature/codex-handoff before starting work. Chat transcripts, browser sessions and credentials are not part of Git.
 
-## Starting state on December 22
+## Where to work
 
-- Local tests passed (16), build and lint passed. Run npm ci, npm run test:once, npm run build and npm run lint in a fresh checkout.
-- The GitHub Pages preview is an earlier staging build. Verify branch deployment before live testing. Use the separate operiq-staging project. Keep production untouched.
-- Staging has WORKOS_CLIENT_ID, PHOTON_PROJECT_ID, PHOTON_API_KEY and PHOTON_WEBHOOK_SECRET. The 90-day project read/write key and signed message.received destination were created and verified in the dashboards on December 22. Do not recreate them. Live delivery remains unverified. Browser device approval succeeded, but the previous local CLI remained unauthenticated. Credentials and chat history are not part of this checkout.
+- Use the newest staging source as the baseline. The last verified staging revision was af4b8eba. The handoff branch and main contain older app code. Preserve any uncommitted work and compare changes before integrating. Do not reset an active worktree.
+- Live preview https://meirsudak.github.io/operiq/ uses the isolated operiq-staging project at https://animated-grasshopper-883.convex.cloud. GitHub [validation](https://github.com/Meirsudak/operiq/actions/runs/51255080945) and [staging](https://github.com/Meirsudak/operiq/actions/runs/51255080967) succeeded. The revision reports 29 automated tests. Re-run npm ci, npm run test:once, npm run lint and npm run build after changes.
+- Read AGENTS.md, docs/Operiq-PRD.md, docs/Operiq-Architecture.md, docs/Operiq-Sunday-Build-Plan.md, docs/Environments.md, docs/Extensions.md and hackathon.md on staging. Follow the installed Convex docs. Submit changes for review against staging. Keep production untouched.
+- Target a working demo Sunday Dec 27 at 6 PM New York time. Week 2 closes Sunday at 11:59 PM Pacific (Mon Dec 28 at 2:59 AM New York time). One app per week, solo or two people, public GitHub source, live URL, Convex and at least one partner. Owner handles submission at https://buildbreak.sh/submit. Verify the submitted source actually contains the demo build.
 
-## Finish in order
+## Division of work
 
-1. Verify WorkOS sign-in, refresh and sign-out with two synthetic staging accounts. Test a one-time invitation, manager and employee rights, and tenant isolation.
-2. Verify the signed Photon message.received endpoint at the staging HTTP origin plus /webhooks/photon. Use the 2026-07-01 event version. Check PHOTON_API_KEY and PHOTON_WEBHOOK_SECRET in Convex. The owner assigns the shared iMessage line. Configure PHOTON_TEST_SENDER and PHOTON_AGENT_HANDLE. Keep auto-replies off until authorized. Test LINK, duplicate events, unapproved senders, private inbox, and STOP. Current ingress permits one sender. Add a tested allowlist for two participants before the two-person demo.
-3. Configure one supported provider using OPERIQ_AI_PROVIDER, OPERIQ_AI_MODEL and OPERIQ_AI_API_KEY. Verify a live structured draft, caps and explicit manager approval. Build AssemblyAI transcription with bounded audio, a text fallback and limited retention.
-4. Connect approvals to outbound offers. Route authenticated employee replies to the correct task, clarify ambiguous replies, deduplicate retries, update UI and audit history. Implement quiet-hours-aware reminders. Verify scoped knowledge with source attribution.
-5. Run the complete voice-to-task-to-reply scenario on staging. Record actual outcomes and blockers in hackathon.md. Only after the core flow passes, add optional Composio calendar free/busy and privacy-safe Sentry reporting.
+The account operator handles partner credit claims, dashboard keys, consent and private tester identities. Codex owns code, tests, configuration checks, documentation and staging fixes. Never assume browser access or secrets transfer to a cloud task. Check existing configuration before creating anything. Keep credentials, codes, phone numbers, private messages and personal emails out of source, logs and VITE variables. Use synthetic staging data. No charges, paid trials, cards, outbound messages, production deploy or submission without specific authorization.
 
-Keep secrets in backend settings. Never log credentials or real message contents. Do not spend money, send live messages, deploy to production or submit the project without explicit authorization. Report which checks used mocks and which used live services.
+## Verified live on December 23
 
-## Deadline and partner offers
+- Existing WorkOS session loaded the test workspace and survived reload. Convex persisted two synthetic tasks. One went through create, accept, start, complete and audit. A private Inbox note became a second offer with its own code. ACCEPT and DONE through the web Inbox updated that task and audit history. Fresh sign-in, cross-user testing and real iMessage replies remain open.
+- Photon project Operiq already has a 90-day project read/write key and an enabled signed message.received destination at https://animated-grasshopper-883.convex.site/webhooks/photon on 2026-07-01. A signed webhook.ping returned HTTP 204. This verifies signature handling and reachability only. Do not replace the key or destination. CLI sign-in in a previous workspace was unavailable.
+- Convex staging settings observed: WORKOS_CLIENT_ID, PHOTON_PROJECT_ID, PHOTON_API_KEY, PHOTON_WEBHOOK_SECRET. Recheck names only before testing. Settings shows incomplete Photon until handles are set.
 
-Aim for a verified staging demo by Sunday, December 27, 2026 at 6 PM Eastern. The week 2 submission deadline in the build plan is 11:59 PM Pacific that Sunday. The owner handles submission.
+## Remaining work in priority order
 
-The Build Break welcome email lists $100 each in participant credits for Photon, Daytona and Anchor Browser. Treat all three as unconfirmed until credited in each provider dashboard. Photon showed only the standard welcome grant at inspection. Other partner prize credits are for winners. Use free plans where available, check existing accounts first, and keep redemption codes private. Do not add payment methods, incur charges, or start auto-renewing trials. The project does not require Daytona or Anchor Browser for the core demo.
+1. Exercise two separate test profiles. Invite an employee, verify single-use redemption, team boundaries, scoped knowledge, manager approval and denial. Confirm fresh WorkOS sign-in, sign-out and invite return path.
+2. The operator must use Photon’s free shared iMessage setup, assign consenting testers and obtain each assigned agent number. Set PHOTON_TEST_SENDER and PHOTON_AGENT_HANDLE, then PHOTON_SECOND_SENDER and PHOTON_SECOND_AGENT_HANDLE if different. Each tester texts their own Inbox LINK code first and saves notification hours. PHOTON_AUTO_REPLY_ENABLED and PHOTON_TASKS_ENABLED are independent opt-ins. Verify actual device delivery, quoted and coded ACCEPT, DECLINE, START, BLOCK and DONE, ambiguous replies, duplicate suppression, one overdue reminder, quiet hours and STOP. Keep web Inbox available.
+3. AI and transcription adapters exist. Configure staging only after free access, data handling and spend limits are verified. Use OPERIQ_AI_PROVIDER (gemini or openai), OPERIQ_AI_MODEL, OPERIQ_AI_API_KEY and ASSEMBLYAI_API_KEY. AssemblyAI Google sign-in reached the terms screen. Verify activation before assuming access. Test a synthetic short recording, transcript editing, structured draft, manager approval and employee reply. Browser dictation is a separate fallback. No live AI or transcription success yet.
+4. Composio developer dashboard is accessible. src/App.tsx currently hardcodes Composio false. Implement per-user OAuth, read-only Google Calendar free/busy with explicit consent, membership checks, disconnect handling and a true readiness check. No calendar authorization yet. Sentry integration remains unverified and absent from the checked frontend entry point and dependencies. Add optional staging-only redacted error reporting and verify a synthetic error without user content.
+5. Record real versus simulated evidence in hackathon.md. Report the branch, SHA, tests, live outcomes, remaining operator actions and deployment status. Avoid redoing working features.
+
+## Participant offers
+
+The Build Break welcome email and event FAQ identify three participant offers. Daytona and Anchor Browser coupons were redeemed. Daytona showed $200 total including $100 email verification and $100 coupon. Anchor Browser showed $100 gifted. They are optional services. Photon’s email link goes to https://app.beta.photon.codes/ with no coupon. The dashboard showed only the $15 welcome credit. The $100 event grant is unresolved. Other partner prize credits including Composio and AssemblyAI are for winners. Check ordinary free plans separately. Never publish redemption codes or assume credits can transfer between services.

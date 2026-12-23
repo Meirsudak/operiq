@@ -12,6 +12,12 @@ export const status = v.union(
   v.literal('cancelled'),
 );
 export default defineSchema({
+  calendarLinks: defineTable({
+    orgId: v.id('organizations'),
+    memberId: v.id('memberships'),
+    account: v.string(),
+    verifiedAt: v.optional(v.number()),
+  }).index('by_member', ['memberId']),
   aiRateLimits: defineTable({ key: v.string(), bucket: v.number(), count: v.number() }).index('by_key', ['key']),
   users: defineTable({ subject: v.string(), name: v.string() }).index('by_subject', ['subject']),
   organizations: defineTable({ name: v.string(), timezone: v.string() }),

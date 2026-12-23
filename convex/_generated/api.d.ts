@@ -14,6 +14,7 @@ import type * as projects from "../projects.js";
 import type * as knowledge from "../knowledge.js";
 import type * as assistant from "../assistant.js";
 import type * as messaging from "../messaging.js";
+import type * as integrations from "../integrations.js";
 
 import type {
   ApiFromModules,
@@ -27,6 +28,7 @@ declare const fullApi: ApiFromModules<{
   projects: typeof projects;
   knowledge: typeof knowledge;
   messaging: typeof messaging;
+  integrations: typeof integrations;
   assistant: typeof assistant;
 }>;
 

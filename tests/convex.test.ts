@@ -506,3 +506,93 @@ it('rejects invalid workspace timezones before reminders can fail', async () => 
     'Invalid time zone',
   );
 });
+
+describe('private calendar connections and staging monitoring', () => {
+  function calendar() {
+    vi.stubEnv('COMPOSIO_API_KEY', 'synthetic');
+    vi.stubEnv('COMPOSIO_GOOGLECALENDAR_AUTH_CONFIG_ID', 'ac_test');
+    const mock = vi.fn();
+    vi.stubGlobal('fetch', mock);
+    return mock;
+  }
+  it('binds an OAuth flow to one member and returns only free/busy intervals', async () => {
+    const f = await fixture(),
+      { orgId } = f;
+    const mock = calendar();
+    const args = { orgId, operation: 'connect' as const };
+    await expect(f.other.action(api.integrations.run, args)).rejects.toThrow();
+    expect(mock).not.toHaveBeenCalled();
+    mock.mockResolvedValueOnce(
+      Response.json({ connected_account_id: 'ca_test', redirect_url: 'https://connect.composio.dev/link/test' }),
+    );
+    expect((await f.employee.action(api.integrations.run, args)).url).toContain('connect.composio.dev');
+    const user = orgId + ':' + f.emp;
+    expect(JSON.parse(mock.mock.calls[0][1].body).user_id).toBe(user);
+    expect((await f.owner.query(api.integrations.status, { orgId })).linked).toBe(false);
+    await expect(f.second.action(api.integrations.run, { orgId, operation: 'check' })).rejects.toThrow();
+    expect(mock).toHaveBeenCalledTimes(1);
+    const account = {
+      id: 'ca_test',
+      user_id: user,
+      status: 'ACTIVE',
+      auth_config: { id: 'ac_test', auth_scheme: 'OAUTH2' },
+      toolkit: { slug: 'googlecalendar' },
+    };
+    mock.mockResolvedValueOnce(Response.json({ ...account, user_id: 'another' }));
+    expect((await f.employee.action(api.integrations.run, { orgId, operation: 'check' })).busy).toBeUndefined();
+    expect(mock).toHaveBeenCalledTimes(2);
+    const start = Date.now() + 100000,
+      end = start + 60000;
+    mock
+      .mockResolvedValueOnce(Response.json(account))
+      .mockResolvedValueOnce(
+        Response.json({
+          status: 200,
+          data: {
+            calendars: { primary: { busy: [{ start: new Date(start), end: new Date(end), title: 'private' }] } },
+          },
+        }),
+      );
+    const result = await f.employee.action(api.integrations.run, { orgId, operation: 'check' });
+    expect(result.busy).toEqual([{ start, end }]);
+    expect(JSON.parse(mock.mock.calls[3][1].body)).toMatchObject({
+      user_id: user,
+      connected_account_id: 'ca_test',
+      endpoint: 'https://www.googleapis.com/calendar/v3/freeBusy',
+      body: { items: [{ id: 'primary' }] },
+    });
+    expect((await f.employee.query(api.integrations.status, { orgId })).verifiedAt).toBeTruthy();
+    mock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await f.employee.action(api.integrations.run, { orgId, operation: 'disconnect' });
+    expect(mock.mock.calls[4][1].method).toBe('DELETE');
+    expect((await f.employee.query(api.integrations.status, { orgId })).linked).toBe(false);
+  });
+  it('rejects untrusted OAuth redirects and never reports them as connected', async () => {
+    const f = await fixture(),
+      { orgId } = f;
+    const mock = calendar();
+    mock.mockResolvedValueOnce(
+      Response.json({ connected_account_id: 'ca_test', redirect_url: 'https://connect.composio.dev.invalid/private' }),
+    );
+    const result = await f.employee.action(api.integrations.run, { orgId, operation: 'connect' });
+    expect(result.url).toBeUndefined();
+    expect((await f.employee.query(api.integrations.status, { orgId })).linked).toBe(false);
+  });
+  it('only allows a staging owner to send a bounded synthetic Sentry event', async () => {
+    const f = await fixture(),
+      args = { orgId: f.orgId, operation: 'test' as const };
+    vi.stubEnv('SENTRY_DSN', 'https://' + 'a'.repeat(32) + '@o123.ingest.us.sentry.io/123');
+    vi.stubEnv('CONVEX_CLOUD_URL', 'https://other.convex.cloud');
+    const mock = vi.fn().mockResolvedValue(Response.json({}));
+    vi.stubGlobal('fetch', mock);
+    await expect(f.owner.action(api.integrations.run, args)).rejects.toThrow();
+    vi.stubEnv('CONVEX_CLOUD_URL', 'https://animated-grasshopper-883.convex.cloud');
+    await expect(f.employee.action(api.integrations.run, args)).rejects.toThrow();
+    await f.owner.action(api.integrations.run, args);
+    await expect(f.owner.action(api.integrations.run, args)).rejects.toThrow();
+    expect(mock).toHaveBeenCalledTimes(1);
+    const event = JSON.parse(mock.mock.calls[0][1].body.split('\n')[2]);
+    expect(Object.keys(event).sort()).toEqual(['environment', 'event_id', 'level', 'message', 'platform', 'timestamp']);
+    expect(event.message).toContain('synthetic');
+  });
+});

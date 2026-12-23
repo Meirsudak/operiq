@@ -56,3 +56,15 @@ Use synthetic data only. Inbox contents and task history persist in Convex. Loca
 An opted-in tester can quote the original Photon assignment or reminder and send ACCEPT, DECLINE, START, BLOCK or DONE. Operiq resolves the provider message ID against the same link, member and connection generation, then checks task access and state. If the parent is unknown or conflicts with the typed code, send a new message with the printed code. Reconnecting invalidates quoted replies to earlier messages.
 
 When AssemblyAI is absent, compatible browsers offer Dictate task. This uses the browser speech service, which may send audio off the device. Type the request or use keyboard dictation when unavailable. Review the captured text before creating a task. Configuration indicators in Settings describe environment variables only.
+
+### Google Calendar through Composio
+
+Use a private staging Google Calendar OAuth2 configuration limited to the Google scope `https://www.googleapis.com/auth/calendar.freebusy`. Confirm the free allowance and disable paid overages before use. In the staging Convex dashboard, set `COMPOSIO_API_KEY` and `COMPOSIO_GOOGLECALENDAR_AUTH_CONFIG_ID`. Do not expose either in the web build.
+
+Each member opens Settings → Connect my calendar → Authorize Google Calendar. Review the requested access and decline broader permissions. Return to Operiq and choose Check my availability. Operiq verifies the connected account against the signed-in workspace membership before requesting the next 24 hours of primary calendar free/busy through the Composio v3.1 proxy. Only the busy intervals reach the client. The link ID and last verification time persist in Convex. No OAuth tokens, event descriptions or availability results are saved in Operiq tables. Recheck to refresh. Disconnect calendar removes the connected account via Composio. If a pending link is lost, disconnect it before reconnecting.
+
+Use two test calendars with different busy times. Confirm each member sees only their own intervals, then disconnect one and verify the other still works. Calendar actions are limited to six per user per minute and 100 connect/check actions per deployment per UTC day. These limits do not guarantee free provider usage.
+
+### Sentry on staging
+
+Set a dedicated hosted `SENTRY_DSN` in the isolated staging Convex deployment only. Reporting is gated by that deployment's cloud URL. Owners can choose Settings → Send synthetic test error, then verify the staging event in Sentry. The test is limited to one event per minute and ten per UTC day. Automatic reporting covers draft, voice, calendar and Photon send failures. Only category, event ID, platform, severity, environment and timestamp are sent. Browser sessions, stack traces, task content, provider replies and identifiers are excluded. Remove the DSN to disable reporting.
