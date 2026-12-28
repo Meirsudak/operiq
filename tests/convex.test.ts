@@ -603,9 +603,9 @@ describe('private calendar connections and staging monitoring', () => {
 });
 
 it('shares the Gemini free minute limit across users and never exposes provider output', async () => {
-  const { owner, employee, orgId, teamId } = await fixture();
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-23T17:00:00Z'));
+  const { owner, employee, orgId, teamId } = await fixture();
   vi.stubEnv('OPERIQ_AI_PROVIDER', 'gemini');
   vi.stubEnv('OPERIQ_AI_MODEL', 'gemini-helium');
   vi.stubEnv('OPERIQ_AI_API_KEY', 'fake');
@@ -628,4 +628,158 @@ it('shares the Gemini free minute limit across users and never exposes provider 
   await expect(owner.mutation(internal.assistant.reserveDraft, { orgId, teamId })).rejects.toThrow(
     'Daily AI usage limit',
   );
+});
+
+it('voice → AI draft → approval → Photon → accept → overdue reminder → completion (synthetic)', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-22T14:00:00Z'));
+  const f = await fixture(),
+    { orgId, teamId } = f;
+  const secret = 'whsec_' + btoa('synthetic webhook fixture');
+  vi.stubEnv('PHOTON_WEBHOOK_SECRET', secret);
+  vi.stubEnv('PHOTON_TASKS_ENABLED', 'true');
+  vi.stubEnv('PHOTON_PROJECT_ID', 'demo');
+  vi.stubEnv('PHOTON_API_KEY', 'stub');
+  vi.stubEnv('PHOTON_SECOND_SENDER', 'test-human');
+  vi.stubEnv('PHOTON_TEST_SENDER', 'manager');
+  vi.stubEnv('PHOTON_AGENT_HANDLE', 'manager-line');
+  vi.stubEnv('PHOTON_SECOND_AGENT_HANDLE', 'test-agent');
+  vi.stubEnv('PHOTON_AUTO_REPLY_ENABLED', 'false');
+  const fetchMock = vi.fn().mockImplementation(async () => Response.json({ id: 'mock' }));
+  vi.stubGlobal('fetch', fetchMock);
+  const post = async (id: string, text: string, parentMessageId?: string, manager = false) => {
+    const now = new Date(),
+      delivery = 'event-' + id;
+    const object = {
+      id,
+      parentMessageId,
+      projectId: 'demo',
+      status: 'received',
+      platform: 'imessage',
+      space: { id: manager ? 'manager-space' : 'space', projectId: 'demo', platform: 'imessage', kind: 'direct' },
+      sentBy: {
+        id: manager ? 'owner' : 'person',
+        kind: 'human',
+        platform: 'imessage',
+        handle: manager ? 'manager' : 'test-human',
+      },
+      receivedBy: {
+        id: manager ? 'manager-device' : 'device',
+        kind: 'agent',
+        platform: 'imessage',
+        handle: manager ? 'manager-line' : 'test-agent',
+      },
+      content:
+        text === 'voice'
+          ? { type: 'voice', attachmentId: 'pho_att_' + '0'.repeat(26) }
+          : { type: 'text', text, format: 'plain' },
+    };
+    const body = JSON.stringify({ id: delivery, type: 'message.received', apiVersion: '2026-07-01', data: { object } });
+    const response = await f.owner.fetch('/webhooks/photon', {
+      method: 'POST',
+      body,
+      headers: {
+        'webhook-id': delivery,
+        'webhook-timestamp': String(Math.floor(now.getTime() / 1000)),
+        'webhook-signature': new Webhook(secret).sign(delivery, now, body),
+      },
+    });
+    expect(response.status).toBe(204);
+  };
+  const token = 'ab'.repeat(32);
+  await f.employee.mutation(api.messaging.preferences, { orgId, timezone: 'UTC', quietStart: 22, quietEnd: 7 });
+  await f.employee.mutation(api.messaging.requestLink, { orgId, token });
+  await post('link', 'LINK ' + token);
+  const managerToken = 'fe'.repeat(32);
+  await f.owner.mutation(api.messaging.requestLink, { orgId, token: managerToken });
+  await post('manager-link', 'LINK ' + managerToken, undefined, true);
+  await post('audio', 'voice', undefined, true);
+  await post('audio', 'voice', undefined, true);
+  expect(await f.employee.query(api.messaging.history, { orgId })).toHaveLength(0);
+  expect(await f.owner.query(api.messaging.history, { orgId })).toHaveLength(1);
+
+  const [note] = await f.owner.query(api.messaging.history, { orgId });
+  expect(note.voice).toBe(true);
+  await expect(
+    f.employee.mutation(internal.assistant.reserveVoice, { orgId, teamId, message: note._id }),
+  ).rejects.toThrow();
+
+  vi.stubEnv('ASSEMBLYAI_API_KEY', 'stub');
+  vi.stubEnv('OPERIQ_AI_API_KEY', 'stub');
+  vi.stubEnv('OPERIQ_AI_MODEL', 'stub');
+  vi.stubEnv('OPERIQ_AI_PROVIDER', 'gemini');
+  const scope = { orgId, teamId };
+  const audio = new TextEncoder().encode('RIFF0000WAVE').buffer;
+  fetchMock.mockResolvedValueOnce(new Response(audio));
+  for (const data of [
+    { upload_url: 'https://cdn.assemblyai.com/upload' },
+    { id: 'job' },
+    {
+      status: 'completed',
+      text: 'Ask Employee to pack the labeled boxes for shipment. Ask Employee to confirm the assignment.',
+    },
+    {
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              title: 'Pack supplies',
+              details: 'Prepare shipment',
+              recipient: 'Employee',
+              mode: 'confirm',
+            }),
+          },
+        },
+      ],
+    },
+  ])
+    fetchMock.mockResolvedValueOnce(Response.json(data));
+  const request = await f.owner.action(api.assistant.voice, { ...scope, input: { message: note._id } });
+  const draft = await f.owner.action(api.assistant.draftTask, { ...scope, request });
+  expect(draft.recipient).toBe('Employee');
+  expect(draft.mode).toBe('confirm');
+  const taskId = await f.owner.mutation(api.tasks.create, {
+    ...f.args,
+    title: draft.title,
+    details: draft.details,
+    assigneeId: f.emp,
+    mode: 'confirm',
+    dueAt: Date.now() + 3000,
+    source: 'draft',
+  });
+  const [approval] = await f.owner.query(api.tasks.approvals, scope);
+  expect(approval.taskId).toBe(taskId);
+  expect(await f.employee.query(api.tasks.list, scope)).toHaveLength(0);
+  await f.owner.mutation(api.tasks.resolve, { approvalId: approval._id, approve: true });
+  await vi.advanceTimersByTimeAsync(2);
+  await f.owner.finishInProgressScheduledFunctions();
+  expect(fetchMock).toHaveBeenCalledTimes(6);
+  expect(fetchMock.mock.calls[0][0]).toContain('/attachments/');
+  expect(fetchMock.mock.calls[1][1].body.byteLength).toBe(audio.byteLength);
+  expect(JSON.parse(fetchMock.mock.calls[5][1].body)).toMatchObject({ spaceId: 'space', senderId: 'device' });
+
+  await post('accept', 'ACCEPT', 'mock');
+  await vi.advanceTimersByTimeAsync(3100);
+  await f.owner.finishInProgressScheduledFunctions();
+  const [task] = await f.employee.query(api.tasks.list, scope);
+  expect(task.status).toBe('assigned');
+  expect(
+    (await f.employee.query(api.messaging.history, { orgId })).filter((m) => m.body.startsWith('Overdue')),
+  ).toHaveLength(1);
+  await post('done', 'DONE #' + task.code);
+  expect((await f.owner.query(api.tasks.list, scope))[0].status).toBe('completed');
+  expect((await f.owner.query(api.tasks.activity, { orgId })).map((x) => x.action)).toContain('task.completed');
+  await post('done', 'DONE #' + task.code);
+  expect(
+    (await f.owner.query(api.tasks.activity, { orgId })).filter((x) => x.action === 'task.completed'),
+  ).toHaveLength(1);
+  expect((await f.owner.query(api.messaging.history, { orgId })).some((x) => x.body.startsWith('Completed'))).toBe(
+    true,
+  );
+  await post('stop', 'STOP');
+  await post('manager-stop', 'STOP', undefined, true);
+  for (const person of [f.owner, f.employee])
+    expect((await person.query(api.messaging.links, { orgId })).every((link) => !link.active)).toBe(true);
+  await vi.advanceTimersByTimeAsync(5);
+  await f.owner.finishInProgressScheduledFunctions();
 });
