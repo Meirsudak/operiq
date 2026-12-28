@@ -48,10 +48,13 @@ function chatModel(provider: DraftProvider, item: unknown): string[] {
 
 export async function listModels(provider: DraftProvider, apiKey: string): Promise<string[]> {
   checkKey(apiKey, provider);
-  const url = bases[provider] + (provider === 'openrouter' ? '/models/user' : '/models');
+  const google = provider === 'gemini';
+  const url = google
+    ? 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000'
+    : bases[provider] + (provider === 'openrouter' ? '/models/user' : '/models');
   try {
     const response = await fetch(url, {
-      headers: { Authorization: 'Bearer ' + apiKey },
+      headers: google ? { 'x-goog-api-key': apiKey } : { Authorization: 'Bearer ' + apiKey },
       redirect: 'error',
       signal: AbortSignal.timeout(12000),
     });
@@ -59,9 +62,22 @@ export async function listModels(provider: DraftProvider, apiKey: string): Promi
       throw new ConvexError('Check the API key and its model list permissions.');
     if (response.status === 429) throw new ConvexError('Provider rate limit reached. Try again later.');
     if (!response.ok) throw new Error();
-    const data: unknown = (await response.json())?.data;
+    const result = await response.json();
+    const data: unknown = google ? result?.models : result?.data;
     if (!Array.isArray(data)) throw new Error();
-    const models = [...new Set(data.flatMap((item) => chatModel(provider, item)))].sort();
+    const models = [
+      ...new Set(
+        data.flatMap((item) => {
+          if (!google) return chatModel(provider, item);
+          if (
+            !Array.isArray(item?.supportedGenerationMethods) ||
+            !item.supportedGenerationMethods.includes('generateContent')
+          )
+            return [];
+          return chatModel(provider, { id: item.name });
+        }),
+      ),
+    ].sort();
     if (!models.length) throw new ConvexError('No compatible chat models found for this account.');
     return models.slice(0, 2000);
   } catch (e) {

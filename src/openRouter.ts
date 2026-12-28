@@ -2,7 +2,7 @@ function randomHex(size: number) {
   return Array.from(crypto.getRandomValues(new Uint8Array(size)), (x) => x.toString(16).padStart(2, '0')).join('');
 }
 
-export async function authUrl(callback: string, verifier: string) {
+export async function authUrl(callback: string, verifier: string, state: string) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
   const challenge = btoa(String.fromCharCode(...new Uint8Array(hash)))
     .replace(/\+/g, '-')
@@ -10,6 +10,8 @@ export async function authUrl(callback: string, verifier: string) {
     .replace(/=+$/, '');
   const url = new URL('https://openrouter.ai/auth');
   url.searchParams.set('callback_url', callback);
+  url.searchParams.set('state', state);
+  url.searchParams.set('expiration', '1-hour');
   url.searchParams.set('code_challenge', challenge);
   url.searchParams.set('code_challenge_method', 'S256');
   return url.href;
@@ -36,7 +38,6 @@ export async function connectRouter(signal: AbortSignal) {
   const verifier = randomHex(32);
   const state = randomHex(24);
   const callback = new URL(import.meta.env.BASE_URL + 'openrouter.html', location.origin);
-  callback.searchParams.set('state', state);
   const channel = new BroadcastChannel('operiq-openrouter-' + state);
   const popup = window.open('about:blank', '_blank', 'popup,width=560,height=740');
   if (!popup) {
@@ -45,7 +46,7 @@ export async function connectRouter(signal: AbortSignal) {
   }
   popup.opener = null;
   try {
-    const url = await authUrl(callback.href, verifier);
+    const url = await authUrl(callback.href, verifier, state);
     signal.throwIfAborted();
     const code = await new Promise<string>((resolve, reject) => {
       const stop = () => reject(new Error('Authorization cancelled'));
