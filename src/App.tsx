@@ -1,3 +1,4 @@
+import { ChatDraft } from './ChatDraft';
 import { PersonalSettings, type PersonalAI } from './PersonalAI';
 import { Connections } from './Connections';
 import { Voice, Dictation } from './Voice';
@@ -555,6 +556,22 @@ function TeamView({
                     }}
                   />
                 )}
+                <ChatDraft
+                  request={draftRequest}
+                  onDraft={(draft) => {
+                    draftRevision.current++;
+                    setError('');
+                    setNotice('Review the imported task before creating it.');
+                    setTitle(draft.title);
+                    setDetails(draft.details);
+                    if (drafted) {
+                      setMode('confirm');
+                      setDue('');
+                      setAssignee('');
+                    }
+                    setDrafted(true);
+                  }}
+                />
                 {personal || services?.ai ? (
                   <>
                     <p className="muted">
@@ -604,7 +621,7 @@ function TeamView({
                         });
                       }}
                     >
-                      {drafting ? 'Drafting…' : 'Generate draft'}
+                      {drafting ? 'Drafting…' : personal ? 'Generate with personal API' : 'Generate with shared AI'}
                     </button>
                   </>
                 ) : (
