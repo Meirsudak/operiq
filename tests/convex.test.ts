@@ -788,28 +788,19 @@ describe('personal AI', () => {
   it.each([
     ['openrouter', 'https://openrouter.ai/api/v1/models/user', 'vendor/demo:free', 'vendor/demo:free', 'vendor/image'],
     ['openai', 'https://api.openai.com/v1/models', 'gpt-4o-mini', 'gpt-4o-mini', 'gpt-image-1'],
-    [
-      'gemini',
-      'https://generativelanguage.googleapis.com/v1beta/openai/models',
-      'models/gemini-flash',
-      'gemini-flash',
-      'gemini-embedding-001',
-    ],
   ] as const)('loads and filters %s models with the caller key', async (provider, url, id, expected, excluded) => {
     const { owner, other, orgId, teamId } = await fixture();
-    const mock = vi
-      .fn()
-      .mockResolvedValue(
-        Response.json({
-          data: [
-            { id },
-            { id },
-            { id: excluded, architecture: { output_modalities: ['image'] } },
-            { id: 'invalid model' },
-            null,
-          ],
-        }),
-      );
+    const mock = vi.fn().mockResolvedValue(
+      Response.json({
+        data: [
+          { id },
+          { id },
+          { id: excluded, architecture: { output_modalities: ['image'] } },
+          { id: 'invalid model' },
+          null,
+        ],
+      }),
+    );
     vi.stubGlobal('fetch', mock);
     const args = { orgId, teamId, provider, apiKey: 'personal-test' };
     await expect(other.action(api.assistant.models, args)).rejects.toThrow('Access denied');
@@ -818,6 +809,31 @@ describe('personal AI', () => {
     expect(mock).toHaveBeenCalledWith(
       url,
       expect.objectContaining({ headers: { Authorization: 'Bearer personal-test' }, redirect: 'error' }),
+    );
+  });
+
+  it('loads native Gemini names and only offers text generation models', async () => {
+    const { owner, other, orgId, teamId } = await fixture();
+    const mock = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json({
+          models: [
+            { name: 'models/gemini-flash', supportedGenerationMethods: ['generateContent'] },
+            { name: 'models/gemini-other', supportedGenerationMethods: ['countTokens'] },
+            { name: 'models/gemini-image', supportedGenerationMethods: ['generateContent'] },
+            null,
+          ],
+        }),
+      );
+    vi.stubGlobal('fetch', mock);
+    const args = { orgId, teamId, provider: 'gemini' as const, apiKey: 'personal-test' };
+    await expect(other.action(api.assistant.models, args)).rejects.toThrow('Access denied');
+    expect(mock).not.toHaveBeenCalled();
+    expect(await owner.action(api.assistant.models, args)).toEqual(['gemini-flash']);
+    expect(mock).toHaveBeenCalledWith(
+      'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
+      expect.objectContaining({ headers: { 'x-goog-api-key': 'personal-test' }, redirect: 'error' }),
     );
   });
 

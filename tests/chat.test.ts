@@ -28,8 +28,10 @@ it('imports only text from fenced JSON and ignores attempted task actions', () =
 
 it('uses an S256 challenge without including the verifier in the OpenRouter URL', async () => {
   const verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
-  const callback = 'https://example.com/operiq/openrouter.html?state=example';
-  const url = new URL(await authUrl(callback, verifier));
+  const callback = 'https://example.com/operiq/openrouter.html';
+  const url = new URL(await authUrl(callback, verifier, 'example'));
+  expect(url.searchParams.get('state')).toBe('example');
+  expect(url.searchParams.get('expiration')).toBe('1-hour');
   expect(url.origin).toBe('https://openrouter.ai');
   expect(url.searchParams.get('callback_url')).toBe(callback);
   expect(url.searchParams.get('code_challenge')).toBe('E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM');
@@ -39,8 +41,8 @@ it('uses an S256 challenge without including the verifier in the OpenRouter URL'
 it('binds the callback to the pending popup and exchanges the code once', async () => {
   const close = vi.fn();
   const replace = vi.fn((url: string) => {
-    const callback = new URL(new URL(url).searchParams.get('callback_url')!);
-    const channel = new BroadcastChannel('operiq-openrouter-' + callback.searchParams.get('state'));
+    const auth = new URL(url);
+    const channel = new BroadcastChannel('operiq-openrouter-' + auth.searchParams.get('state'));
     channel.postMessage({ code: 'one-time' });
     channel.close();
   });
