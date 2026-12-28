@@ -1,3 +1,4 @@
+import { listModels, checkKey, validModel } from './providers/catalog';
 import { reportFailure } from './providers/sentry';
 import { ConvexError, v } from 'convex/values';
 import { action, internalMutation } from './_generated/server';
@@ -7,21 +8,37 @@ import { DraftFailure, generateTaskDraft, type TaskDraft, type DraftConfig } fro
 
 const scope = { orgId: v.id('organizations'), teamId: v.id('teams') };
 
+const personalKey = {
+  provider: v.union(v.literal('openai'), v.literal('openrouter'), v.literal('gemini')),
+  apiKey: v.string(),
+};
+
+// Keep raw keys in the action only. Never pass them to database functions.
+export const models = action({
+  args: { ...scope, ...personalKey },
+  handler: async (ctx, { orgId, teamId, provider, apiKey }): Promise<string[]> => {
+    await ctx.runMutation(internal.assistant.reserveDraft, { orgId, teamId, usage: 'catalog' });
+    return listModels(provider, apiKey);
+  },
+});
+
 // Transactional, deployment-wide and per-member limits. Failed model calls
 // count against the limits too; there are no automatic retries.
 export const reserveDraft = internalMutation({
-  args: scope,
+  args: { ...scope, usage: v.optional(v.union(v.literal('catalog'), v.literal('personal'))) },
   handler: async (ctx, args): Promise<{ instructions: string }> => {
     const { member, team, isManager } = await teamAccess(ctx, args.orgId, args.teamId);
     if (!isManager && !team.employeeCreate) throw new Error('Task creation denied');
     const now = Date.now();
     const gemini = process.env.OPERIQ_AI_PROVIDER === 'gemini';
-    const quotas = [
-      ...(gemini ? [{ key: 'gemini:minute', bucket: Math.floor(now / 60000), max: 5 }] : []),
-      { key: 'workspace:' + args.orgId, bucket: Math.floor(now / 86400000), max: 50 },
-      { key: 'deployment', bucket: Math.floor(now / 86400000), max: gemini ? 20 : 100 },
-      { key: 'member:' + member.userId, bucket: Math.floor(now / 60000), max: 5 },
-    ];
+    const quotas = args.usage
+      ? [{ key: args.usage + ':' + member.userId, bucket: Math.floor(now / 60000), max: 5 }]
+      : [
+          ...(gemini ? [{ key: 'gemini:minute', bucket: Math.floor(now / 60000), max: 5 }] : []),
+          { key: 'workspace:' + args.orgId, bucket: Math.floor(now / 86400000), max: 50 },
+          { key: 'deployment', bucket: Math.floor(now / 86400000), max: gemini ? 20 : 100 },
+          { key: 'member:' + member.userId, bucket: Math.floor(now / 60000), max: 5 },
+        ];
     for (const quota of quotas) {
       const prior = await ctx.db
         .query('aiRateLimits')
@@ -37,22 +54,38 @@ export const reserveDraft = internalMutation({
       if (prior) await ctx.db.patch('aiRateLimits', prior._id, { bucket: quota.bucket, count: count + 1 });
       else await ctx.db.insert('aiRateLimits', { key: quota.key, bucket: quota.bucket, count: count + 1 });
     }
-    return { instructions: team.instructions.slice(0, 2000) };
+    return { instructions: args.usage ? '' : team.instructions.slice(0, 2000) };
   },
 });
 
 export const draftTask = action({
-  args: { ...scope, timezone: v.optional(v.string()), request: v.string() },
-  handler: async (ctx, { orgId, teamId, request, timezone }): Promise<TaskDraft> => {
+  args: {
+    ...scope,
+    timezone: v.optional(v.string()),
+    request: v.string(),
+    personal: v.optional(v.object({ ...personalKey, model: v.string() })),
+  },
+  handler: async (ctx, { orgId, teamId, request, timezone, personal }): Promise<TaskDraft> => {
     if (!(await ctx.auth.getUserIdentity())) throw new Error('Sign in required');
     const text = requiredText(request, 2000);
-    const provider = process.env.OPERIQ_AI_PROVIDER;
-    const model = process.env.OPERIQ_AI_MODEL;
-    const apiKey = process.env.OPERIQ_AI_API_KEY;
-    if ((provider !== 'openai' && provider !== 'gemini') || !model || !apiKey)
-      throw new Error('AI drafting is not configured for this deployment');
-    const config: DraftConfig = { provider, model, apiKey };
-    const { instructions } = await ctx.runMutation(internal.assistant.reserveDraft, { orgId, teamId });
+    let config: DraftConfig;
+    if (personal) {
+      checkKey(personal.apiKey, personal.provider);
+      if (!validModel(personal.model)) throw new ConvexError('Select a valid model.');
+      config = personal;
+    } else {
+      const provider = process.env.OPERIQ_AI_PROVIDER;
+      const model = process.env.OPERIQ_AI_MODEL;
+      const apiKey = process.env.OPERIQ_AI_API_KEY;
+      if ((provider !== 'openai' && provider !== 'gemini') || !model || !apiKey)
+        throw new Error('AI drafting is not configured for this deployment');
+      config = { provider, model, apiKey };
+    }
+    const { instructions } = await ctx.runMutation(internal.assistant.reserveDraft, {
+      orgId,
+      teamId,
+      usage: personal ? 'personal' : undefined,
+    });
     // The model never gets database credentials, member IDs, or callable tools.
     // Its output is a draft only; tasks.create rechecks permissions on submission.
     try {

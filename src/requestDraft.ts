@@ -16,3 +16,5 @@ export async function requestDraft(options: {
     if (options.current()) throw error;
   }
 }
+
+export const providerNames = { openrouter: 'OpenRouter', openai: 'OpenAI', gemini: 'Google Gemini' };
