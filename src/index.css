@@ -592,3 +592,16 @@ audio {
 .draft-fields > button {
   justify-self: start;
 }
+
+.personal-ai {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.personal-ai .activity {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.personal-ai select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}

@@ -783,3 +783,107 @@ it('voice → AI draft → approval → Photon → accept → overdue reminder �
   await vi.advanceTimersByTimeAsync(5);
   await f.owner.finishInProgressScheduledFunctions();
 });
+
+describe('personal AI', () => {
+  it.each([
+    ['openrouter', 'https://openrouter.ai/api/v1/models/user', 'vendor/demo:free', 'vendor/demo:free', 'vendor/image'],
+    ['openai', 'https://api.openai.com/v1/models', 'gpt-4o-mini', 'gpt-4o-mini', 'gpt-image-1'],
+    [
+      'gemini',
+      'https://generativelanguage.googleapis.com/v1beta/openai/models',
+      'models/gemini-flash',
+      'gemini-flash',
+      'gemini-embedding-001',
+    ],
+  ] as const)('loads and filters %s models with the caller key', async (provider, url, id, expected, excluded) => {
+    const { owner, other, orgId, teamId } = await fixture();
+    const mock = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json({
+          data: [
+            { id },
+            { id },
+            { id: excluded, architecture: { output_modalities: ['image'] } },
+            { id: 'invalid model' },
+            null,
+          ],
+        }),
+      );
+    vi.stubGlobal('fetch', mock);
+    const args = { orgId, teamId, provider, apiKey: 'personal-test' };
+    await expect(other.action(api.assistant.models, args)).rejects.toThrow('Access denied');
+    expect(mock).not.toHaveBeenCalled();
+    expect(await owner.action(api.assistant.models, args)).toEqual([expected]);
+    expect(mock).toHaveBeenCalledWith(
+      url,
+      expect.objectContaining({ headers: { Authorization: 'Bearer personal-test' }, redirect: 'error' }),
+    );
+  });
+
+  it('keeps personal accounts separate and never sends team instructions or consumes shared quota', async () => {
+    const { owner, employee, orgId, teamId } = await fixture();
+    const scope = { orgId, teamId };
+    await owner.mutation(api.workspaces.setPolicy, {
+      ...scope,
+      employeeCreate: true,
+      employeeDelegate: true,
+      requireAssignmentApproval: true,
+      instructions: 'internal-only',
+    });
+    vi.stubEnv('OPERIQ_AI_PROVIDER', 'gemini');
+    vi.stubEnv('OPERIQ_AI_MODEL', 'shared');
+    vi.stubEnv('OPERIQ_AI_API_KEY', 'shared-key');
+    const mock = vi
+      .fn()
+      .mockImplementation(async () =>
+        Response.json({ choices: [{ message: { content: '{"title":"Ship","details":"Box"}' } }] }),
+      );
+    vi.stubGlobal('fetch', mock);
+    const args = { ...scope, request: 'Ship a box' };
+    await owner.action(api.assistant.draftTask, {
+      ...args,
+      personal: { provider: 'openrouter', apiKey: 'owner-test', model: 'vendor/free:free' },
+    });
+    await employee.action(api.assistant.draftTask, {
+      ...args,
+      personal: { provider: 'openai', apiKey: 'employee-test', model: 'gpt-demo' },
+    });
+    await employee.action(api.assistant.draftTask, args);
+    expect(
+      mock.mock.calls.map(([url, init]) => [
+        url,
+        init.headers.Authorization,
+        JSON.parse(init.body).model,
+        init.body.includes('internal-only'),
+      ]),
+    ).toEqual([
+      ['https://openrouter.ai/api/v1/chat/completions', 'Bearer owner-test', 'vendor/free:free', false],
+      ['https://api.openai.com/v1/chat/completions', 'Bearer employee-test', 'gpt-demo', false],
+      ['https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', 'Bearer shared-key', 'shared', true],
+    ]);
+    for (let i = 0; i < 4; i++) await owner.mutation(internal.assistant.reserveDraft, scope);
+    await expect(owner.mutation(internal.assistant.reserveDraft, scope)).rejects.toThrow('usage limit');
+  });
+
+  it('blocks mismatched keys, scrubs upstream errors and never falls back to the shared account', async () => {
+    const { owner, orgId, teamId } = await fixture();
+    const mock = vi.fn().mockImplementation(async () => new Response('private payload', { status: 401 }));
+    vi.stubGlobal('fetch', mock);
+    const args = { orgId, teamId, provider: 'openai' as const, apiKey: 'personal-test' };
+    await expect(owner.action(api.assistant.models, { ...args, apiKey: 'sk-or-demo' })).rejects.toThrow(
+      'another provider',
+    );
+    expect(mock).not.toHaveBeenCalled();
+    await expect(owner.action(api.assistant.models, args)).rejects.toThrow('model list permissions');
+    await expect(
+      owner.action(api.assistant.draftTask, {
+        orgId,
+        teamId,
+        request: 'Ship',
+        personal: { provider: 'openai', apiKey: args.apiKey, model: 'gpt-demo' },
+      }),
+    ).rejects.toThrow('API key or model access');
+    expect(mock).toHaveBeenCalledTimes(2);
+  });
+});

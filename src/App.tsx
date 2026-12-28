@@ -1,8 +1,9 @@
+import { PersonalSettings, type PersonalAI } from './PersonalAI';
 import { Connections } from './Connections';
 import { Voice, Dictation } from './Voice';
 import { Discussion } from './Discussion';
 import { ConvexError } from 'convex/values';
-import { requestDraft } from './requestDraft';
+import { requestDraft, providerNames } from './requestDraft';
 import { useEffect, useState, useRef } from 'react';
 import { Authenticated, Unauthenticated, AuthLoading, useAction, useMutation, useQuery } from 'convex/react';
 import { useAuth } from '@workos-inc/authkit-react';
@@ -311,7 +312,7 @@ function Workspace({ onSignOut }: { onSignOut: () => void }) {
           {team ? (
             <TeamView
               navigate={setPage}
-              key={team._id}
+              key={selected.membership._id + team._id}
               orgId={current}
               team={team}
               member={selected.membership}
@@ -405,6 +406,7 @@ function TeamView({
     setForm(true);
     navigate('My work');
   }
+  const [personal, setPersonal] = useState<PersonalAI>();
   const draftTask = useAction(api.assistant.draftTask);
   const [draftRequest, setDraftRequest] = useState('');
   const [drafting, setDrafting] = useState(false);
@@ -553,11 +555,13 @@ function TeamView({
                     }}
                   />
                 )}
-                {services?.ai ? (
+                {personal || services?.ai ? (
                   <>
                     <p className="muted">
-                      Your request and team instructions are sent to the configured model. Review and edit its draft
-                      before creating a task.
+                      {personal
+                        ? `Your request goes to ${providerNames[personal.provider]} · ${personal.model} using your key. Team instructions are excluded.`
+                        : 'Your request and team instructions go to the shared model.'}{' '}
+                      Review the draft before creating a task.
                     </p>
                     <button
                       type="button"
@@ -571,7 +575,17 @@ function TeamView({
                               clear: clearGenerated,
                               generated: drafted,
                               current: () => draftRevision.current === revision,
-                              generate: () => draftTask({ ...args, timezone, request: draftRequest }),
+                              generate: () =>
+                                draftTask({
+                                  ...args,
+                                  timezone,
+                                  request: draftRequest,
+                                  personal: personal && {
+                                    provider: personal.provider,
+                                    model: personal.model,
+                                    apiKey: personal.apiKey,
+                                  },
+                                }),
                             });
                             if (!draft) return;
                             setNotice('Draft ready. Review and choose the assignment before creating.');
@@ -1069,11 +1083,21 @@ function TeamView({
       )}
       {page === 'Settings' && (
         <>
+          <PersonalSettings
+            scope={args}
+            active={personal}
+            onChange={(choice) => {
+              draftRevision.current++;
+              setPersonal(choice);
+              setNotice(choice ? 'Personal model selected for this team session.' : 'Personal key disconnected.');
+              setError('');
+            }}
+          />
           <section className="panel">
             <h2>Integrations</h2>
             {services &&
               [
-                ['AI drafts', services.ai],
+                ['Shared AI drafts', services.ai],
                 ['AssemblyAI', services.voice],
                 ['Photon', services.photon],
                 ['Second Photon participant', services.photon && services.second],

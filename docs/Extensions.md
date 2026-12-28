@@ -31,3 +31,11 @@ The model sees only an explicit task description and the selected team's instruc
 ## Voice input
 
 The explicit Transcribe action accepts a browser recording or a private message ID. The backend checks team permission and, for external notes, ownership and active link before downloading via the configured Photon project. It rejects oversized or unsupported audio and sends up to 900,000 bytes to AssemblyAI. Browser recording stops at 60 seconds. The transcription request uses Universal-2 with a 60-second end offset and up to 20 status checks. Failed attempts consume quota. Limits are one request per user per minute, 15 per workspace and 30 per deployment per UTC day. Configure provider-side limits too. Transcripts are editable and never executed as commands.
+
+### Personal task models
+
+Under Settings → Personal AI, select OpenRouter, OpenAI or Google Gemini, enter a personal key, load the provider's catalog and choose **Use this model**. Use **Refresh models** to reload available options. Model listing checks catalog access only. A particular model may lack chat or JSON support, have no remaining quota or incur provider charges. Use a restricted test key with a spending cap. No automatic retries or fallback to a shared key.
+
+The selected key and model stay in React memory for the current member and team. Disconnect, switch teams, sign out or reload to clear the selection. Operiq passes the key over the authenticated Convex action connection for catalog and draft calls. Do not log action arguments. Database mutations receive only the scope and usage category. The server contacts fixed HTTPS endpoints with redirects disabled. Personal requests omit team instructions and include the user-entered request, time and timezone. Task review, approval and permissions still apply. Each user gets five list requests and five personal draft requests per minute, independent of the deployment's shared AI budget.
+
+For a staging check, use two test profiles, choose different providers and confirm the indicated model before generating a draft. Disconnect one profile and check that the other selection stays active. Confirm a fresh page load returns to the shared model if configured.
