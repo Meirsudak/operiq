@@ -605,3 +605,23 @@ audio {
   min-width: 0;
   text-overflow: ellipsis;
 }
+
+.chat-draft {
+  border: 1px solid #cddbd5;
+  background: #f6faf8;
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+.chat-draft summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #07675c;
+}
+.chat-draft .form {
+  margin-top: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.chat-draft a, .personal-ai a {
+  text-decoration: underline;
+  color: #07675c;
+}

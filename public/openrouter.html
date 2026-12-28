@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenRouter · Operiq</title>
+<p>Return to Operiq to finish connecting OpenRouter. You can close this window.</p>
+<script>
+  const params = new URLSearchParams(location.search);
+  history.replaceState(null, '', location.pathname);
+  const state = params.get('state');
+  if (/^[a-f0-9]{48}$/.test(state || '')) {
+    const channel = new BroadcastChannel('operiq-openrouter-' + state);
+    channel.postMessage({ code: params.get('code') });
+    channel.close();
+    window.close();
+  }
+</script>
+</html>
